@@ -24,6 +24,14 @@ export const ONTOLOGY_ADMIN_ROLES: ReadonlySet<ActorRole> = new Set([
   'coordinator',
 ]);
 
+/** Roles that move or receive donation lots. official_media publishes but does not operate deliveries. */
+export const DELIVERY_ROLES: ReadonlySet<ActorRole> = new Set([
+  'super_admin',
+  'coordinator',
+  'center_admin',
+  'field_reporter',
+]);
+
 const COOKIE_NAME = 'ayudaec_curator';
 const SESSION_TTL_MS = 12 * 60 * 60 * 1000;
 
@@ -214,6 +222,19 @@ export function requireOntologyAdmin(req: Request, res: Response): ResolvedActor
     return null;
   }
   return actor;
+}
+
+export function isDeliveryTeam(actor: ResolvedActor): boolean {
+  return actor.authenticated && DELIVERY_ROLES.has(actor.role);
+}
+
+export function requireDeliveryTeam(req: Request, res: Response): ResolvedActor | null {
+  return requireRole(
+    req,
+    res,
+    DELIVERY_ROLES,
+    'El rol de tu credencial no puede operar entregas de donaciones.'
+  );
 }
 
 function sessionStillBound(session: SessionPayload): boolean {

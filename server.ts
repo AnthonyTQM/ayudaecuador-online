@@ -99,8 +99,10 @@ import {
 import {
   buildDonationQrShortUrl,
   computePriorityMatches,
+  confirmDonationByQr,
   createDonationLot,
   getPublicDonationLot,
+  isDeliveryCodeValid,
   listPublicDonationLots,
   normalizeActorType,
   normalizeCategory,
@@ -206,8 +208,10 @@ import {
 } from './server/ontologyRegistry.ts';
 import {
   clearCuratorSessionCookie,
+  isDeliveryTeam,
   issueCuratorSessionCookie,
   requireCurator,
+  requireDeliveryTeam,
   requireOntologyAdmin,
   requireRole,
   resolveActor,
@@ -258,18 +262,19 @@ import {
   listThreadsForActor,
   resolveSessionFromAuthHeader,
 } from './server/messagingStore.ts';
-import { confirmDonationByQr } from './server/donationsStore.ts';
 import {
   addAudit,
   createClaimRequest,
   createReunificationRecord,
   getInternalRecordById,
   getSummary as getReunificationSummary,
+  getVisitorSummary,
   listAuditLogs as listReunificationAuditLogs,
   listMatches as listReunificationMatches,
   listOppositeActiveCandidates,
   listPublicCases as listReunificationCases,
   listPublicClaims,
+  listVisitorCases,
   moderateRecord as moderateReunificationRecord,
   reviewClaimRequest,
   reviewMatchCandidate,
@@ -885,15 +890,21 @@ app.get('/api/v1/openapi.json', (req, res) => {
         },
         post: {
           summary: 'Registra intención/compromiso de empresa, organización o ciudadano con folio único DON-EC-...',
+          description: 'La respuesta incluye delivery_code en claro una sola vez. El servidor solo conserva su hash.',
           security: [],
-          responses: { '201': { description: 'Lote registrado con folio y puntaje de prioridad' } },
+          responses: { '201': { description: 'Lote registrado con folio, puntaje de prioridad y delivery_code de 8 caracteres' } },
         },
       },
       '/api/v1/donations/{folio}/status': {
         patch: {
-          summary: 'Avanza el estado verificable del lote (comprometido -> en_transito -> recibido_en_destino -> verificado)',
+          summary: 'Avanza el estado verificable del lote; exige credencial del equipo de entregas',
+          description: 'Roles: super_admin, coordinator, center_admin o field_reporter. Un actor_role declarado no autoriza.',
           security: [],
-          responses: { '200': { description: 'Lote actualizado con marca de tiempo' } },
+          responses: {
+            '200': { description: 'Lote actualizado con marca de tiempo' },
+            '401': { description: 'Falta credencial' },
+            '403': { description: 'La credencial no pertenece al equipo de entregas' },
+          },
         },
       },
       '/api/v1/donations/{folio}/qr': {
@@ -2513,12 +2524,15 @@ app.post('/api/v1/donations', (req, res) => {
   }
 
   res.status(201).json({
-    donation: created,
-    message: `Compromiso ${created.folio} registrado. Puedes imprimir su etiqueta QR para rastrear la entrega.`,
+    donation: created.lot,
+    delivery_code: created.delivery_code,
+    message: `Compromiso ${created.lot.folio} registrado. Guarda el código de entrega: solo se muestra ahora.`,
   });
 });
 
 app.patch('/api/v1/donations/:folio/status', (req, res) => {
+  const actor = requireDeliveryTeam(req, res);
+  if (!actor) return;
   const nextStatus = typeof req.body?.status === 'string' ? req.body.status.trim() : '';
   const note = typeof req.body?.note === 'string' ? req.body.note.trim() : undefined;
   const validStatuses = new Set<DonationTrackingStatus>([
@@ -2544,7 +2558,7 @@ app.patch('/api/v1/donations/:folio/status', (req, res) => {
     return;
   }
   appendAuditLog({
-    actor_role: resolveActor(req).role,
+    actor_role: actor.role,
     actor_label: 'Seguimiento de donación',
     ip: req.ip,
     user_agent: req.headers['user-agent'],
@@ -2556,8 +2570,17 @@ app.patch('/api/v1/donations/:folio/status', (req, res) => {
   res.json({ donation: result.lot });
 });
 
+/** Confirma quien tiene la etiqueta (con su código) o una persona del equipo de entregas. El folio público no basta. */
 app.post('/api/v1/donations/:folio/confirm-qr', (req, res) => {
   const body = req.body ?? {};
+  if (!getPublicDonationLot(req.params.folio)) {
+    res.status(404).json({ error: 'Folio de donación no encontrado.' });
+    return;
+  }
+  if (!isDeliveryTeam(resolveActor(req)) && !isDeliveryCodeValid(req.params.folio, body.delivery_code)) {
+    res.status(403).json({ error: 'El código de entrega no coincide. Está impreso en la etiqueta, debajo del folio.' });
+    return;
+  }
   const receiverName = typeof body.receiver_name === 'string' ? body.receiver_name.trim() : '';
   if (receiverName.length < 2) {
     res.status(422).json({ error: 'Indica el nombre de quien recibe el lote.' });
@@ -2614,7 +2637,13 @@ app.get('/api/v1/donations/:folio/qr', async (req, res) => {
 
   const origin = resolvePublicOrigin(req);
   const canonicalPath = `/#lote-${encodeURIComponent(lot.folio)}`;
-  const targetUrl = `${origin}${canonicalPath}`;
+  // Solo quien ya tiene el código recibe una etiqueta que lo incluya. Va tras «#»: el navegador no lo manda al servidor.
+  const headerCode = req.get('x-delivery-code');
+  const deliveryCode = isDeliveryCodeValid(lot.folio, headerCode)
+    ? String(headerCode).toUpperCase().replace(/[^A-Z0-9]/g, '')
+    : null;
+  const targetUrl = `${origin}${canonicalPath}${deliveryCode ? `.${deliveryCode}` : ''}`;
+  res.setHeader('Cache-Control', 'no-store, private');
 
   const shortLink = getOrCreateShortLink({
     kind: 'donation_lot',
@@ -2678,7 +2707,7 @@ app.get('/api/v1/donations/:folio/qr', async (req, res) => {
   }
 
   try {
-    const qrSvg = await QRCode.toString(internalShortUrl, {
+    const qrSvg = await QRCode.toString(deliveryCode ? targetUrl : internalShortUrl, {
       type: 'svg',
       width: 240,
       margin: 2,
@@ -4730,6 +4759,17 @@ app.get('/portable/cpanel-python/:filename', (req, res) => {
 // ---------------------------------------------------------------------------
 const PHASE2_MODERATOR_ROLES = new Set(['super_admin', 'official_media']);
 const PHASE2_DECISIONS = new Set(['approve', 'reject', 'mark_reunited', 'archive']);
+/** Enviar fotos o descripciones de personas a Gemini exige habilitarlo de forma expresa en el servidor. */
+const PHASE2_AI_ENABLED = process.env.PHASE2_AI_ENABLED?.trim().toLowerCase() === 'true';
+app.use(['/api/v2/reunification/ai-match', '/api/v2/reunification/analyze-photo'], (_req, res, next) => {
+  if (PHASE2_AI_ENABLED) {
+    next();
+    return;
+  }
+  res.status(503).json({
+    error: 'El análisis con IA de Fase 2 está desactivado para no enviar datos de personas a terceros.',
+  });
+});
 
 app.get('/api/v2/reunification/cases', (req, res) => {
   const kind = typeof req.query.kind === 'string' ? req.query.kind : undefined;
@@ -4737,9 +4777,28 @@ app.get('/api/v2/reunification/cases', (req, res) => {
   const province = typeof req.query.province === 'string' ? req.query.province : undefined;
   const status = typeof req.query.status === 'string' ? req.query.status : undefined;
   const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+  const actor = resolveActor(req);
+  const canModerate = actor.authenticated && PHASE2_MODERATOR_ROLES.has(actor.role);
 
+  if (!canModerate) {
+    // Sin credencial de moderación solo salen casos activos ya revisados, sin notas internas ni fotos pendientes.
+    res.setHeader('Cache-Control', 'no-store');
+    res.json({
+      lopdp_policy: LOPDP_CONSENT_VERSION,
+      ai_enabled: PHASE2_AI_ENABLED,
+      summary: getVisitorSummary(),
+      cases: listVisitorCases({ kind, direction, province, status, q }),
+      matches: [],
+      claims: [],
+      audit_logs: [],
+    });
+    return;
+  }
+
+  res.setHeader('Cache-Control', 'no-store, private');
   res.json({
     lopdp_policy: LOPDP_CONSENT_VERSION,
+    ai_enabled: PHASE2_AI_ENABLED,
     summary: getReunificationSummary(),
     cases: listReunificationCases({ kind, direction, province, status, q }),
     matches: listReunificationMatches(),
@@ -5736,9 +5795,14 @@ function validateFlyerDataUrl(raw: unknown): string | null {
 
 app.get('/api/v1/intake', (req, res) => {
   const flow = typeof req.query.flow === 'string' ? req.query.flow : undefined;
-  const curationState = typeof req.query.curation_state === 'string' ? req.query.curation_state : undefined;
   const province = typeof req.query.province === 'string' ? req.query.province : undefined;
-  const includeDiscarded = req.query.include_discarded === 'true' || req.query.include_discarded === '1';
+  const actor = resolveActor(req);
+  const team = actor.authenticated && INTAKE_CURATOR_ROLES.has(actor.role);
+  // Lo que nadie ha revisado puede traer teléfonos, fotos o notas internas: solo lo ve el equipo de curación.
+  const curationState = team
+    ? typeof req.query.curation_state === 'string' ? req.query.curation_state : undefined
+    : 'aprobado';
+  const includeDiscarded = team && (req.query.include_discarded === 'true' || req.query.include_discarded === '1');
 
   const result = listIntakeItems({
     flow,
@@ -5747,11 +5811,43 @@ app.get('/api/v1/intake', (req, res) => {
     include_discarded: includeDiscarded,
   });
 
+  if (team) {
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.json({
+      timezone: 'America/Guayaquil',
+      phase2_excluded: true,
+      ttl_policy_hours: { vias_y_alertas: 6, necesidades: 12, acopios_y_albergues: 48 },
+      ...result,
+    });
+    return;
+  }
+
+  // Los contadores públicos solo describen registros aprobados y visibles.
+  const approved = listIntakeItems({ curation_state: 'aprobado' }).items;
+  const counts = {
+    en_cola: 0,
+    aprobado: approved.length,
+    por_confirmar: 0,
+    descartado: 0,
+    stale: approved.filter((item) => item.is_stale).length,
+    centros: approved.filter((item) => item.flow === 'centros').length,
+    necesidades: approved.filter((item) => item.flow === 'necesidades').length,
+    vias_alertas: approved.filter((item) => item.flow === 'vias_alertas').length,
+  };
+  const items = result.items.map((item) => ({
+    ...item,
+    raw_text: '',
+    ocr_text: null,
+    flyer_image_data_url: null,
+    curator_note: null,
+    idempotency_key: null,
+  }));
   res.json({
     timezone: 'America/Guayaquil',
     phase2_excluded: true,
     ttl_policy_hours: { vias_y_alertas: 6, necesidades: 12, acopios_y_albergues: 48 },
-    ...result,
+    counts,
+    items,
   });
 });
 
@@ -5832,7 +5928,17 @@ app.post('/api/v1/intake/:id/action', (req, res) => {
     return;
   }
 
-  const privilegedCuration = new Set(['approve', 'merge_into', 'discard', 'edit_fields', 'update_status', 'transition_state']);
+  // Renovar vigencia o degradar una ficha también altera lo que verá la ciudadanía: exige credencial de curación.
+  const privilegedCuration = new Set([
+    'confirm_active',
+    'approve',
+    'mark_needs_verification',
+    'update_status',
+    'transition_state',
+    'merge_into',
+    'discard',
+    'edit_fields',
+  ]);
   if (privilegedCuration.has(action) && (!actor.authenticated || !INTAKE_CURATOR_ROLES.has(actorRole))) {
     res.status(actor.authenticated ? 403 : 401).json({
       error: 'Se requiere credencial de curación válida para esta acción. El rol declarado por el cliente no autoriza.',

@@ -309,6 +309,19 @@ export const ENV_VARIABLES_CATALOG: EnvVariableDoc[] = [
     manual: 'Por principio de minimización LOPDP, usa entre 15 y 45 días salvo orden expresa de autoridad competente. Al superar el plazo el caso expira para depuración.',
     testHint: 'Define un entero entre 1 y 180.',
   },
+  {
+    name: 'PHASE2_AI_ENABLED',
+    group: 'Fase 2 Protegida',
+    service: 'Análisis con IA de Fase 2',
+    required: 'Opcional',
+    scope: 'Servidor',
+    phase2Policy: 'Solo Fase 2 aislada',
+    defaultValue: 'false',
+    example: 'false',
+    description: 'Interruptor explícito para enviar fotos o descripciones de personas a Gemini en coincidencias y análisis de imagen.',
+    manual: 'Déjalo en false salvo decisión expresa de privacidad y base legal para el tratamiento por terceros. Apagado, analyze-photo y ai-match responden 503.',
+    testHint: 'Sin PHASE2_AI_ENABLED=true, POST /api/v2/reunification/analyze-photo devuelve 503.',
+  },
 
   // --- QR (redir.page) ---
   {

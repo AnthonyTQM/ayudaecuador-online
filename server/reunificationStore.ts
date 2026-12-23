@@ -419,6 +419,79 @@ export function toPublicCase(rec: InternalReunificationRecord): PublicReunificat
   };
 }
 
+const VISITOR_STATUSES = new Set<ReunificationStatus>(['active', 'potential_match']);
+
+function isVisitorVisible(rec: InternalReunificationRecord): boolean {
+  return VISITOR_STATUSES.has(rec.status);
+}
+
+/** «Ana María Pérez López» → «Ana P.»: ayuda a reconocer sin facilitar suplantaciones. */
+function shortName(name: string): string {
+  const [first, ...rest] = name.replace(/\(.*?\)/g, '').trim().split(/\s+/).filter(Boolean);
+  const last = rest.length > 2 ? rest[rest.length - 2] : rest[rest.length - 1];
+  return last ? `${first} ${last[0].toUpperCase()}.` : first || 'Sin nombre';
+}
+
+/**
+ * Lo único que ve el público: casos ya revisados y activos, sin notas internas,
+ * sin fotos pendientes de proteger y con el nombre recortado cuando es una persona real.
+ */
+export function listVisitorCases(filters: Parameters<typeof listPublicCases>[0]): PublicReunificationCase[] {
+  const q = filters.q?.trim().toLowerCase();
+  return listPublicCases({ ...filters, q: undefined })
+    .filter((item) => VISITOR_STATUSES.has(item.status))
+    .map((item) => ({
+      ...item,
+      public_display_name:
+        item.subject_kind === 'person' && !item.is_minor && !item.is_synthetic_demo
+          ? shortName(item.public_display_name)
+          : item.public_display_name,
+      photo_preview_url: item.photo_public_mode === 'visible' ? item.photo_preview_url : null,
+      review_note: null,
+      reviewed_by_role: null,
+    }))
+    // Se busca sobre lo ya recortado para no permitir adivinar apellidos probando consultas.
+    .filter((item) => !q || [
+      item.case_code,
+      item.public_display_name,
+      item.species_or_profile,
+      item.physical_description,
+      item.distinctive_marks,
+      item.clothing_or_collar,
+      item.province,
+      item.canton,
+      item.last_seen_zone,
+    ].join(' ').toLowerCase().includes(q));
+}
+
+/** Resumen público calculado solo con casos visibles; no revela cuántos pendientes o reclamos existen. */
+export function getVisitorSummary(): ReunificationSummary {
+  const visible = records.filter(isVisitorVisible);
+  return {
+    total_cases: visible.length,
+    active_persons: visible.filter((rec) => rec.subject_kind === 'person').length,
+    active_pets: visible.filter((rec) => rec.subject_kind === 'pet').length,
+    pending_review: 0,
+    reunited: 0,
+    pending_ai_matches: 0,
+    pending_claims: 0,
+  };
+}
+
+/** Borra los casos cuyo plazo de conservación terminó, junto con reclamos y coincidencias asociados. */
+export function purgeExpiredCases(now = Date.now()): number {
+  const gone = new Set(records.filter((rec) => Date.parse(rec.expires_at) <= now).map((rec) => rec.id));
+  if (gone.size === 0) return 0;
+  const drop = <T,>(list: T[], expired: (item: T) => boolean) => {
+    for (let i = list.length - 1; i >= 0; i -= 1) if (expired(list[i])) list.splice(i, 1);
+  };
+  drop(records, (rec) => gone.has(rec.id));
+  drop(claims, (claim) => gone.has(claim.case_id));
+  drop(matches, (match) => gone.has(match.source_case_id) || gone.has(match.candidate_case_id));
+  return gone.size;
+}
+setInterval(() => purgeExpiredCases(), 3_600_000).unref();
+
 export function getSummary(): ReunificationSummary {
   return {
     total_cases: records.length,

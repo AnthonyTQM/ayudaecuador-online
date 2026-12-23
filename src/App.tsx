@@ -89,6 +89,7 @@ const VIEW_TITLES: Record<WorkspaceView, string> = {
 const CREDENTIAL_VIEWS: ReadonlySet<WorkspaceView> = new Set([
   'centers',
   'infra',
+  'donate',
   'volunteers',
   'verification',
   'paquidermus',
@@ -116,9 +117,19 @@ export default function App() {
   const [volunteerInitialTab, setVolunteerInitialTab] = useState<'register' | 'log' | 'directory' | 'worker'>('register');
   const [apiSubTab, setApiSubTab] = useState<ApiSubTab>('endpoints');
   const [activeRole, setActiveRole] = useState<TacticalRoleId>('public');
+  const credentialWasActive = useRef(false);
   const handleCredentialChange = useCallback((session: { authenticated: boolean; role: string }) => {
-    if (!session.authenticated) return;
-    setActiveRole(session.role === 'field_reporter' ? 'reporter' : (session.role as TacticalRoleId));
+    if (session.authenticated) {
+      credentialWasActive.current = true;
+      setActiveRole(session.role === 'field_reporter' ? 'reporter' : (session.role as TacticalRoleId));
+      return;
+    }
+    // Al cerrar una sesión real se vuelve a la vista pública para no dejar datos internos en pantalla.
+    // Si solo se eligió un rol para abrir la barra de credencial, la barra debe seguir visible.
+    if (credentialWasActive.current) {
+      credentialWasActive.current = false;
+      setActiveRole('public');
+    }
   }, []);
   // A staff session outlives the tab. Show it on load so nobody uses the app with it open unknowingly.
   useEffect(() => {
@@ -754,6 +765,7 @@ export default function App() {
           {activeView === 'donate' && (
             <DonorPortalSection
               centers={centers}
+              activeRole={activeRole}
               initialProvince={donorPresetProvince}
               initialEmergencyType={donorPresetEmergency}
               onFocusCenter={(slug) => {

@@ -331,7 +331,9 @@ export function QuickIntakeHub({
       const params = new URLSearchParams();
       if (flowFilter !== 'all') params.set('flow', flowFilter);
       if (stateFilter !== 'all') params.set('curation_state', stateFilter);
-      const res = await fetch(`/api/v1/intake?${params.toString()}`);
+      const res = await fetch(`/api/v1/intake?${params.toString()}`, {
+        headers: curatorAuthHeaders(),
+      });
       if (res.ok) {
         const d = await res.json();
         setItems(d.items || []);
@@ -342,7 +344,8 @@ export function QuickIntakeHub({
     } finally {
       setLoading(false);
     }
-  }, [flowFilter, stateFilter]);
+    // Al entrar o salir de la credencial cambia lo que el servidor deja ver.
+  }, [flowFilter, stateFilter, sessionRole]);
 
   useEffect(() => {
     loadSchema();
@@ -1155,7 +1158,7 @@ export function QuickIntakeHub({
                 </div>
 
                 <div className="flex flex-wrap items-center gap-1.5">
-                  {actions.map((act) => {
+                  {canCurate && actions.map((act) => {
                     const isOpen = activePanel?.action.id === act.id;
                     const isCurrent = item.operational_status === act.to_state;
                     return (
@@ -1205,7 +1208,7 @@ export function QuickIntakeHub({
                 </div>
               </div>
 
-              {activePanel && (
+              {canCurate && activePanel && (
                 <div className="rounded-lg border border-[var(--border-hairline)] bg-[var(--surface-subtle)] p-3 space-y-2.5 text-sm">
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <p className="font-semibold text-[var(--ink-primary)]">

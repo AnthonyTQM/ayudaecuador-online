@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   ArrowRight,
   Check,
+  Copy,
   Download,
   Lock,
   Printer,
@@ -10,6 +11,9 @@ import {
   X,
 } from 'lucide-react';
 import QrDeliveryScanner from './QrDeliveryScanner';
+import type { TacticalRoleId } from '../data/tacticalCatalog';
+import { formatDeliveryCode } from '../lib/donationCodes';
+import { curatorAuthHeaders } from '../lib/curatorSession';
 import {
   DONATION_STATUS_LABELS,
   DONOR_INTENTS,
@@ -30,6 +34,7 @@ import ListSkeleton from './shell/ListSkeleton';
 
 interface DonorPortalSectionProps {
   centers: PreviewCenter[];
+  activeRole?: TacticalRoleId;
   initialProvince?: string;
   initialEmergencyType?: EmergencyTypeId | '';
   onFocusCenter?: (centerSlug: string) => void;
@@ -44,7 +49,16 @@ interface QrLabelPayload {
   donation: DonationLot;
   qr_svg: string;
   barcode_svg?: string;
+  /** Solo está presente mientras este navegador conserva el código recién emitido. */
+  delivery_code?: string;
 }
+
+const DELIVERY_ROLE_IDS: ReadonlySet<TacticalRoleId> = new Set([
+  'reporter',
+  'coordinator',
+  'center_admin',
+  'super_admin',
+]);
 
 const NEXT_STATUS_MAP: Record<DonationTrackingStatus, { next: DonationTrackingStatus; label: string } | null> = {
   comprometido: { next: 'almacenado', label: 'Marcar almacenado' },
@@ -64,10 +78,12 @@ function sanitizeSvgMarkup(svg: string): string {
 
 export default function DonorPortalSection({
   centers,
+  activeRole = 'public',
   initialProvince = '',
   initialEmergencyType = '',
   onFocusCenter,
 }: DonorPortalSectionProps) {
+  const isDeliveryTeam = DELIVERY_ROLE_IDS.has(activeRole);
   const [subTab, setSubTab] = useState<'donate' | 'track'>('donate');
 
   // Donor intent & prioritizer state
@@ -90,6 +106,9 @@ export default function DonorPortalSection({
   const [submitLoading, setSubmitLoading] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
   const [createdLot, setCreatedLot] = useState<DonationLot | null>(null);
+  // El servidor solo guarda el hash. Estos códigos viven en memoria para imprimir la etiqueta en esta sesión.
+  const [deliveryCodes, setDeliveryCodes] = useState<Record<string, string>>({});
+  const [copiedCode, setCopiedCode] = useState(false);
 
   // Tracking lots state
   const [lots, setLots] = useState<DonationLot[]>([]);
@@ -189,14 +208,27 @@ export default function DonorPortalSection({
     setQrLoading(true);
     setQrData(null);
     setCopiedUrl(false);
+    const deliveryCode = deliveryCodes[folio];
     try {
-      const res = await fetch(`/api/v1/donations/${encodeURIComponent(folio)}/qr`);
+      const res = await fetch(`/api/v1/donations/${encodeURIComponent(folio)}/qr`, {
+        headers: deliveryCode ? { 'X-Delivery-Code': deliveryCode } : undefined,
+      });
       const json = await res.json();
       if (res.ok && json.qr_svg) {
-        setQrData(json as QrLabelPayload);
+        setQrData({ ...(json as QrLabelPayload), delivery_code: deliveryCode || undefined });
       }
     } finally {
       setQrLoading(false);
+    }
+  };
+
+  const handleCopyDeliveryCode = async (code: string) => {
+    try {
+      await navigator.clipboard.writeText(formatDeliveryCode(code));
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 1600);
+    } catch {
+      // El código sigue visible para copiarlo a mano.
     }
   };
 
@@ -231,7 +263,12 @@ export default function DonorPortalSection({
         setFormError(json.error || 'No se pudo registrar el compromiso.');
         return;
       }
-      setCreatedLot(json.donation as DonationLot);
+      const lot = json.donation as DonationLot;
+      setCreatedLot(lot);
+      setCopiedCode(false);
+      if (typeof json.delivery_code === 'string' && json.delivery_code) {
+        setDeliveryCodes((prev) => ({ ...prev, [lot.folio]: json.delivery_code as string }));
+      }
       setItemDescription('');
       setQuantity('');
       await loadLots();
@@ -248,7 +285,7 @@ export default function DonorPortalSection({
     try {
       const res = await fetch(`/api/v1/donations/${encodeURIComponent(folio)}/status`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({ status: nextStatus }),
       });
       const json = await res.json();
@@ -549,6 +586,28 @@ export default function DonorPortalSection({
                   <p className="text-xs text-emerald-800">
                     Destino: {createdLot.target_center_name} ({createdLot.target_province}).
                   </p>
+                  {deliveryCodes[createdLot.folio] && (
+                    <div className="rounded-md border border-emerald-300 bg-white/70 p-3 space-y-1.5">
+                      <p className="text-xs font-semibold text-emerald-950">Código de entrega</p>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <code className="font-mono text-base font-bold tracking-widest text-emerald-950 tabular-nums">
+                          {formatDeliveryCode(deliveryCodes[createdLot.folio])}
+                        </code>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopyDeliveryCode(deliveryCodes[createdLot.folio])}
+                          className="nb-btn px-2.5 py-1 text-xs inline-flex items-center gap-1 cursor-pointer"
+                          aria-label="Copiar código de entrega"
+                        >
+                          {copiedCode ? <Check className="w-3.5 h-3.5" /> : <Copy className="w-3.5 h-3.5" />}
+                          {copiedCode ? 'Copiado' : 'Copiar'}
+                        </button>
+                      </div>
+                      <p className="text-xs leading-relaxed text-emerald-900">
+                        Guárdalo o imprime la etiqueta ahora. No se vuelve a mostrar; sin este código solo el equipo de entregas puede confirmar la recepción.
+                      </p>
+                    </div>
+                  )}
                   <div className="flex flex-wrap gap-2 pt-1">
                     <button
                       type="button"
@@ -691,7 +750,7 @@ export default function DonorPortalSection({
 
       {subTab === 'track' && (
         <div className="space-y-5">
-          <QrDeliveryScanner onConfirmed={() => void loadLots()} />
+          <QrDeliveryScanner isTeam={isDeliveryTeam} onConfirmed={() => void loadLots()} />
 
           <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
             <div className="flex flex-col sm:flex-row gap-2.5 flex-1 max-w-2xl">
@@ -782,7 +841,7 @@ export default function DonorPortalSection({
                         </td>
                         <td className="py-3.5 px-4 align-top text-right whitespace-nowrap">
                           <div className="inline-flex items-center gap-2">
-                            {nextAction && (
+                            {isDeliveryTeam && nextAction && (
                               <button
                                 type="button"
                                 disabled={updatingFolio === lot.folio}
@@ -857,6 +916,14 @@ export default function DonorPortalSection({
                     <p className="text-xs text-slate-600">
                       {NEED_CATEGORY_LABEL[qrData.donation.category]} · {qrData.donation.quantity}
                     </p>
+                    {qrData.delivery_code && (
+                      <div className="pt-1.5">
+                        <p className="text-[11px] font-medium text-slate-600">Código de entrega</p>
+                        <p className="font-mono text-base font-bold tracking-widest text-slate-900 tabular-nums">
+                          {formatDeliveryCode(qrData.delivery_code)}
+                        </p>
+                      </div>
+                    )}
                     {qrData.barcode_svg && (
                       <div
                         className="pt-1 flex justify-center overflow-hidden [&>svg]:h-11 [&>svg]:w-auto"
@@ -879,6 +946,11 @@ export default function DonorPortalSection({
                     ? 'Enlace interno activo (/r/) con alias adicional en redir.page. Pega esta etiqueta en la caja o guía de entrega.'
                     : 'Enlace interno propio (/r/) y código de barras Code128 listos para imprimir sin depender de servicios externos.'}
                 </p>
+                {qrData.delivery_code && (
+                  <p className="text-xs text-amber-800 leading-relaxed">
+                    La etiqueta incluye el código que confirma la recepción. No publiques fotos de la etiqueta; para compartir el seguimiento usa el enlace.
+                  </p>
+                )}
 
                 <div className="flex flex-wrap items-center justify-end gap-2">
                   <button

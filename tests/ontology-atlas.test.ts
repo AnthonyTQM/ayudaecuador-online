@@ -55,7 +55,9 @@ describe('ontología, Atlas local y autorización', { timeout: 60000 }, () => {
   });
 
   it('no exporta ítems no publicados en atlas/sync cuando no hay Fase 1 pública', async () => {
-    const listed = await jsonFetch(`${server.baseUrl}/api/v1/intake?include_discarded=true`);
+    const listed = await jsonFetch(`${server.baseUrl}/api/v1/intake?include_discarded=true`, {
+      headers: curatorTokenHeader(),
+    });
     const items = (listed.body.items as Array<{ id: string; code: string; curation_state: string }>) || [];
     for (const item of items.filter((i) => i.curation_state === 'aprobado')) {
       const discarded = await jsonFetch(`${server.baseUrl}/api/v1/intake/${item.id}/action`, {

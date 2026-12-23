@@ -246,7 +246,7 @@ export function OntologyAtlasHub({ actorRole }: { actorRole: string }) {
     try {
       const [schemaRes, intakeRes] = await Promise.all([
         fetch('/api/v1/ontology/schema'),
-        fetch('/api/v1/intake'),
+        fetch('/api/v1/intake', { headers: curatorAuthHeaders() }),
       ]);
       if (schemaRes.ok) {
         const s = await schemaRes.json();
@@ -278,7 +278,7 @@ export function OntologyAtlasHub({ actorRole }: { actorRole: string }) {
     } finally {
       setLoading(false);
     }
-  }, [edgeFrom, edgeTo, previewItemId]);
+  }, [edgeFrom, edgeTo, previewItemId, sessionRole]);
 
   useEffect(() => {
     loadAll();

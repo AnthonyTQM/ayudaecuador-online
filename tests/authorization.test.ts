@@ -140,8 +140,9 @@ describe('un rol declarado no cambia datos ni registros', { timeout: 60000 }, ()
   });
 
   it('un caso de Fase 2 no cambia con un rol falso y registra el rol real', async () => {
+    const moderator = jsonHeaders('official_media');
     const readCase = async () => {
-      const { body } = await call('GET', '/api/v2/reunification/cases');
+      const { body } = await call('GET', '/api/v2/reunification/cases', undefined, moderator);
       return (body.cases as Array<{ id: string; status: string }>).find((c) => c.id === 'reu-p-1001');
     };
     const original = await readCase();
@@ -152,10 +153,10 @@ describe('un rol declarado no cambia datos ni registros', { timeout: 60000 }, ()
       'POST',
       '/api/v2/reunification/cases/reu-p-1001/moderate',
       { decision: 'archive', actor_role: 'super_admin' },
-      jsonHeaders('official_media')
+      moderator
     );
     assert.equal(real.res.status, 200);
-    const { body } = await call('GET', '/api/v2/reunification/cases');
+    const { body } = await call('GET', '/api/v2/reunification/cases', undefined, moderator);
     const [latest] = body.audit_logs as Array<{ actor_role: string }>;
     assert.equal(latest.actor_role, 'official_media');
   });
@@ -331,7 +332,7 @@ describe('un rol declarado no cambia datos ni registros', { timeout: 60000 }, ()
     assert.equal(entry?.actor_label, 'Rol coordinator');
   });
 
-  it('los registros públicos no guardan un rol falso', async () => {
+  it('una donación no cambia con un rol falso y la auditoría registra la credencial real', async () => {
     const { body: directory } = await call('GET', '/api/public/centers');
     const [center] = directory.centers as Array<{ slug: string }>;
     const created = await call('POST', '/api/v1/donations', {
@@ -342,10 +343,18 @@ describe('un rol declarado no cambia datos ni registros', { timeout: 60000 }, ()
       target_center_slug: center.slug,
     });
     const folio = (created.body.donation as { folio: string }).folio;
-    await call('PATCH', `/api/v1/donations/${folio}/status`, { status: 'en_transito', actor_role: 'super_admin' });
+    const forged = await call('PATCH', `/api/v1/donations/${folio}/status`, { status: 'en_transito', actor_role: 'super_admin' });
+    assert.equal(forged.res.status, 401);
+    const updated = await call(
+      'PATCH',
+      `/api/v1/donations/${folio}/status`,
+      { status: 'en_transito', actor_role: 'public' },
+      jsonHeaders('center_admin')
+    );
+    assert.equal(updated.res.status, 200);
     const { body: audit } = await call('GET', `/api/v1/audit?target_id=${folio}`);
     const entry = (audit.entries as Array<{ action: string; actor_role: string }>).find((e) => e.action === 'donation.status_en_transito');
-    assert.equal(entry?.actor_role, 'public');
+    assert.equal(entry?.actor_role, 'center_admin');
 
     const link = await call('POST', '/api/v1/redir/custom-link', {
       kind: 'center',

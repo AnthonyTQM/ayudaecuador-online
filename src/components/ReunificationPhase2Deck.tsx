@@ -218,7 +218,9 @@ export default function ReunificationPhase2Deck({ activeRole }: ReunificationPha
       if (provinceFilter) params.set('province', provinceFilter);
       if (searchQuery.trim()) params.set('q', searchQuery.trim());
 
-      const res = await fetch(`/api/v2/reunification/cases?${params.toString()}`);
+      const res = await fetch(`/api/v2/reunification/cases?${params.toString()}`, {
+        headers: curatorAuthHeaders(),
+      });
       const data = await res.json();
       if (!res.ok) {
         setLoadError(data.error || 'No se pudieron cargar los reportes.');
@@ -237,7 +239,7 @@ export default function ReunificationPhase2Deck({ activeRole }: ReunificationPha
     } finally {
       setLoading(false);
     }
-  }, [kindFilter, directionFilter, provinceFilter, searchQuery]);
+  }, [kindFilter, directionFilter, provinceFilter, searchQuery, activeRole]);
 
   useEffect(() => {
     loadData();

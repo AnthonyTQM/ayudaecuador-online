@@ -31,7 +31,7 @@ npm start
 
 Con bun, los mismos pasos usan `bun install` y `bun run <script>`.
 
-Sin claves externas la app arranca igual: el directorio de centros, la línea de tiempo, los reportes, las donaciones y la PWA funcionan. Las funciones de IA (Gemini), los QR dinámicos (redir.page) y el índice Paquidermus son opcionales.
+Sin claves externas la app arranca igual para consulta ciudadana, donaciones y reportes públicos. Las funciones de IA (Gemini), los QR dinámicos (redir.page) y el índice Paquidermus son opcionales. Las acciones del equipo exigen `CURATOR_TOKENS`; el selector de rol de la interfaz solo cambia la vista y no autoriza nada.
 
 ### Variables de entorno
 
@@ -41,10 +41,11 @@ Todas están documentadas en [.env.example](.env.example) y en [docs/lean/02-var
 | :--- | :--- | :--- |
 | `PORT` | Servidor | Puerto HTTP. Por defecto `3000`. |
 | `VITE_GOOGLE_MAPS_API_KEY` | Cliente | Activa Google Maps y Routes. Si falta, se usa OpenStreetMap. |
-| `GEMINI_API_KEY` | Servidor | Análisis asistido de reportes y Fase 2. Opcional. |
-| `SESSION_SECRET`, `CURATOR_TOKENS` | Servidor | Sesión de curaduría y roles editoriales. |
-| `LOPDP_HMAC_KEY`, `RECEIPT_SIGNING_KEY` | Servidor | Integridad de solicitudes LOPDP y recibos. |
+| `GEMINI_API_KEY` | Servidor | Análisis asistido de reportes. Opcional. |
+| `SESSION_SECRET`, `CURATOR_TOKENS` | Servidor | Sesión de curaduría y credenciales por rol. `CURATOR_TOKENS` usa hashes SHA-256, nunca tokens en claro. |
+| `LOPDP_HMAC_KEY`, `RECEIPT_SIGNING_KEY` | Servidor | Integridad de solicitudes LOPDP, cifrado de contactos y recibos. Defínelas con valores estables antes de usar persistencia. |
 | `PHASE2_CONTACT_KEY` | Servidor | Cifrado de contactos en el módulo aislado de Fase 2. |
+| `PHASE2_AI_ENABLED` | Servidor | `false` por defecto. Solo `true` habilita enviar fotos o descripciones de personas a Gemini. |
 
 Nunca subas tu `.env` ni claves reales al repositorio.
 
@@ -56,7 +57,7 @@ server/                   Almacenes de datos y lógica de dominio
 src/components/           Vistas de la app (mapa, donaciones, verificación, etc.)
 src/data/                 Centros oficiales MTDH y Asamblea Nacional
 src/types/                Tipos compartidos y taxonomía de eventos
-tests/                    Pruebas de integración (auth, ontología, MCP)
+tests/                    Pruebas de integración (autorización, privacidad, donaciones, ontología, persistencia)
 docs/                     Guía de colaboradores, arquitectura y notas LEAN
 public/                   PWA, iconos y datos base
 cpanel_deploy/            Referencia de despliegue PHP / cPanel
@@ -66,14 +67,19 @@ cpanel_deploy/            Referencia de despliegue PHP / cPanel
 
 - Los centros base provienen del PDF oficial del MTDH y de la Asamblea Nacional; cada registro debe poder rastrearse a una fuente HTTPS.
 - Ninguna IA publica por su cuenta: las emergencias, los veredictos y las altas de centros exigen revisión humana.
-- Los feeds públicos no exponen datos personales. El módulo de personas y mascotas (Fase 2) está aislado de RSS, API pública, donaciones y analítica.
-- Los contactos operativos publicados por entidades verificadas son visibles; los datos personales se minimizan según la LOPDP de Ecuador.
+- El rol del equipo se toma exclusivamente de una credencial válida emitida en el servidor. Un `actor_role` enviado por el navegador se ignora.
+- Las donaciones nuevas reciben un código de entrega aleatorio que se muestra una sola vez. El servidor guarda solo su hash. Cambiar el estado logístico exige credencial de `super_admin`, `coordinator`, `center_admin` o `field_reporter`; confirmar la recepción exige ese código o una de esas credenciales. Los lotes antiguos sin código solo los confirma el equipo.
+- La consulta pública de Fase 2 muestra únicamente casos activos ya revisados, sin fotos pendientes, notas internas ni auditoría. La cola completa requiere credencial de `super_admin` u `official_media`.
+- La consulta pública de intake muestra únicamente registros aprobados y sin texto crudo, OCR, flyer ni notas de curaduría. La cola completa requiere credencial de curación. Renovar vigencia o degradar una ficha también exige esa credencial.
+- El módulo de personas y mascotas sigue aislado de RSS, feeds públicos, donaciones y analítica. Los contactos operativos publicados por entidades verificadas son visibles; los datos personales se minimizan según la LOPDP de Ecuador.
 
 ## Limitaciones conocidas
 
-- Los almacenes de donaciones, reportes, emergencias y verificaciones viven en memoria: al reiniciar el servidor se pierden. Migrar a una base de datos persistente es una prioridad abierta.
-- Las pruebas cubren autorización, ontología y MCP; faltan pruebas de extremo a extremo de donaciones y verificación.
-- La búsqueda de personas y mascotas usa datos de demostración mientras se define el protocolo operativo.
+- La persistencia en disco es parcial y usa instantáneas JSON para donaciones, reportes de intake, emergencias, verificaciones, vías y enlaces cortos. El resto de almacenes sigue en memoria. No sustituye una base de datos transaccional ni soporta varias instancias.
+- El listado público de donaciones todavía muestra nombres de donante y receptor. No se deben publicar datos personales reales en entornos de prueba. Las claves de cifrado aún pueden usar valores de desarrollo si faltan variables de entorno; configúralas siempre en producción.
+- Las pruebas cubren autorización, privacidad, donaciones, ontología, persistencia y MCP. Faltan recorridos de navegador automatizados y pruebas de carga.
+- La búsqueda de personas y mascotas usa datos de demostración mientras se define el protocolo operativo. El análisis con IA de Fase 2 está apagado salvo `PHASE2_AI_ENABLED=true`.
+- La imagen Docker y la verificación de tipos estricta siguen pendientes de endurecimiento en los PR de despliegue y calidad.
 
 ## Contribuir
 

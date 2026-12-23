@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { jsonFetch, startTestServer, type StartedServer } from './helpers.ts';
+import { curatorTokenHeader, jsonFetch, startTestServer, type StartedServer } from './helpers.ts';
 
 test('persiste donaciones, reportes, emergencias, verificaciones y enlaces al reiniciar', { timeout: 90000 }, async () => {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ayudaec-persist-'));
@@ -62,7 +62,9 @@ test('persiste donaciones, reportes, emergencias, verificaciones y enlaces al re
     assert.equal(donation.status, 201, JSON.stringify(donation.body));
     const donationFolio = String(donation.body.donation?.folio || '');
     const shortUrl = String(donation.body.donation?.short_url || '');
+    const deliveryCode = String(donation.body.delivery_code || '');
     assert.ok(donationFolio && shortUrl.startsWith('/r/'), 'la donación debe tener folio y short_url');
+    assert.match(deliveryCode, /^[2-9A-HJKMNP-Z]{8}$/);
 
     // 4. Emergencia editorial
     const emergency = await post('/api/v1/emergencies', {
@@ -97,13 +99,16 @@ test('persiste donaciones, reportes, emergencias, verificaciones y enlaces al re
     for (const name of ['donations', 'intake', 'infrastructure', 'editorial', 'short_links']) {
       assert.ok(fs.existsSync(path.join(dataDir, `${name}.json`)), `debe existir ${name}.json`);
     }
+    const donationSnapshot = fs.readFileSync(path.join(dataDir, 'donations.json'), 'utf8');
+    assert.equal(donationSnapshot.includes(deliveryCode), false, 'el código de entrega no debe guardarse en claro');
+    assert.equal(donationSnapshot.includes('delivery_code_hash'), true, 'el snapshot debe conservar solo el hash del código');
 
     // Reinicio real del servidor con el mismo directorio de persistencia.
     await server.stop();
     server = await startTestServer(env);
 
-    const get = async (route: string) => {
-      const { res, body } = await jsonFetch(`${server!.baseUrl}${route}`);
+    const get = async (route: string, headers?: Record<string, string>) => {
+      const { res, body } = await jsonFetch(`${server!.baseUrl}${route}`, headers ? { headers } : undefined);
       assert.equal(res.status, 200, `${route} respondió ${res.status}`);
       return body as Record<string, any>;
     };
@@ -118,7 +123,15 @@ test('persiste donaciones, reportes, emergencias, verificaciones y enlaces al re
     assert.equal(redirect.status, 302, 'el enlace corto de la donación debe seguir resolviendo');
     assert.match(redirect.headers.get('location') || '', /#lote-/);
 
-    const intakeList = await get('/api/v1/intake?include_discarded=true');
+    const confirmed = await jsonFetch(`${server.baseUrl}/api/v1/donations/${donationFolio}/confirm-qr`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ receiver_name: 'Receptor persistente', delivery_code: deliveryCode }),
+    });
+    assert.equal(confirmed.res.status, 200, JSON.stringify(confirmed.body));
+    assert.equal((confirmed.body.donation as { status: string }).status, 'verificado');
+
+    const intakeList = await get('/api/v1/intake?include_discarded=true', curatorTokenHeader());
     assert.ok(
       (intakeList.items as Array<Record<string, any>>).some((item) => item.code === intakeCode),
       'el reporte ciudadano debe seguir después del reinicio'
