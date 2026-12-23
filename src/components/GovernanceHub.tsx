@@ -8,6 +8,7 @@ import {
 } from 'lucide-react';
 import type { TacticalRoleId } from '../data/tacticalCatalog';
 import { ECUADOR_PROVINCES } from '../types/sitedeck';
+import { curatorAuthHeaders } from '../lib/curatorSession';
 
 type GovTab = 'apply' | 'review' | 'audit';
 type EntityStatus = 'pendiente' | 'en_revision' | 'verificado' | 'rechazado' | 'suspendido';
@@ -197,10 +198,8 @@ export default function GovernanceHub({ activeRole }: { activeRole: TacticalRole
   const handleStatusChange = async (id: string, nextStatus: EntityStatus) => {
     const res = await fetch(`/api/v1/governance/entities/${encodeURIComponent(id)}/status`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
-        actor_role: activeRole,
-        actor_label: `Rol ${activeRole}`,
         status: nextStatus,
         note: `Revisión operativa -> ${STATUS_LABELS[nextStatus]}.`,
       }),
@@ -222,8 +221,8 @@ export default function GovernanceHub({ activeRole }: { activeRole: TacticalRole
     }
     const res = await fetch(`/api/v1/governance/entities/${encodeURIComponent(id)}/assign-manager`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ actor_role: activeRole, actor_label: `Rol ${activeRole}`, manager_label: label }),
+      headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
+      body: JSON.stringify({ manager_label: label }),
     });
     const d = (await res.json()) as { error?: string };
     if (!res.ok) {
@@ -374,7 +373,7 @@ export default function GovernanceHub({ activeRole }: { activeRole: TacticalRole
         <div className="space-y-4">
           {!isAdmin && (
             <div className="surface-tinted p-4 text-xs">
-              Vista de solo lectura. Cambia a rol <strong>Coordinador</strong>, <strong>Super admin</strong> o <strong>Medio acreditado</strong> para aprobar entidades o asignar un Gestor de Centro.
+              Vista de solo lectura. Elige tu rol y activa una credencial de <strong>Coordinador</strong>, <strong>Super admin</strong> o <strong>Medio acreditado</strong> para aprobar entidades o asignar un Gestor de Centro.
             </div>
           )}
 

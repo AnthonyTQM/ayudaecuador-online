@@ -67,8 +67,7 @@ curl -X POST http://127.0.0.1:3000/api/v1/ontology/mcp/query \
 
 # Sincronización del grafo Fase 1 hacia Atlas (o exportación local si ATLAS_API_URL está vacía)
 curl -X POST http://127.0.0.1:3000/api/v1/ontology/atlas/sync \
-  -H "Content-Type: application/json" \
-  -d '{"actor_role":"coordinator"}'
+  -H "Authorization: Bearer $CURATOR_TOKEN"
 ```
 
 ## 6. Bridges federados y extras (`CPANEL_PYTHON_BRIDGE_URL`, `BRIDGE_API_TOKEN`, `AG2_WORKER_*`, `SRI_MCP_*`, `APPRISE_API_URL`, `AUTHENTIK_ISSUER_URL`)

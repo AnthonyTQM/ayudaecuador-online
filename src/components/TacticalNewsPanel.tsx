@@ -11,6 +11,7 @@ import {
 } from '../types/sitedeck';
 import type { TacticalRoleId } from '../data/tacticalCatalog';
 import RichDetailPopover from './RichDetailPopover';
+import { curatorAuthHeaders } from '../lib/curatorSession';
 
 interface TacticalNewsPanelProps {
   activeRole?: TacticalRoleId;
@@ -172,13 +173,12 @@ export default function TacticalNewsPanel({
     try {
       const res = await fetch('/api/v1/intelligence/rss-sources', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           name: newName,
           url: newUrl,
           province: newProvince,
           emergency_type: newType,
-          actor_role: activeRole,
         }),
       });
       const json = await res.json();
@@ -199,8 +199,7 @@ export default function TacticalNewsPanel({
     try {
       const res = await fetch(`/api/v1/intelligence/rss-sources/${encodeURIComponent(id)}`, {
         method: 'DELETE',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ actor_role: activeRole }),
+        headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
       });
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || 'No se pudo eliminar la fuente.');

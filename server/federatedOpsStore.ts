@@ -587,11 +587,14 @@ export function processDeltaBatch(events: SyncDeltaEvent[]): {
     }
 
     // 4. Hard AI/Bridge authority gate: Python A2A agent CANNOT verify identities or release critical cargo!
-    const nextLower = String(raw.next_state || '').toLowerCase();
+    const nextState = String(raw.next_state || '').trim();
+    const nextLower = nextState.toLowerCase();
+    const isRevocation = nextLower === 'revoked' || nextLower === 'identity_revoked';
+    // A terminal state can never be reopened, so closing any entity is privileged.
     const isPrivilegedTransition =
+      TERMINAL_STATES.has(nextLower) ||
       (raw.entity_type === 'identity' && nextLower.includes('verified')) ||
-      (raw.entity_type === 'custody_lot' &&
-        (nextLower === 'delivered_verified' || nextLower === 'custody_released' || nextLower === 'custody_closed'));
+      (raw.entity_type === 'custody_lot' && nextLower === 'custody_released');
 
     if (raw.origin_layer === 'python_bridge' && isPrivilegedTransition && !raw.human_signed) {
       quarantined += 1;
@@ -616,8 +619,11 @@ export function processDeltaBatch(events: SyncDeltaEvent[]): {
     // 5. RBAC enforcement on privileged transitions
     if (isPrivilegedTransition) {
       const roleEntry = RBAC_MATRIX.find((r) => r.role === raw.actor_role);
-      const allowed =
-        raw.entity_type === 'identity' ? roleEntry?.can_approve_identity : roleEntry?.can_release_cargo;
+      const allowed = isRevocation
+        ? roleEntry?.can_revoke
+        : raw.entity_type === 'identity'
+          ? roleEntry?.can_approve_identity
+          : roleEntry?.can_release_cargo;
       if (!allowed) {
         rejected += 1;
         const rec = pushResolution({
@@ -632,7 +638,7 @@ export function processDeltaBatch(events: SyncDeltaEvent[]): {
           reason: `Rol ${raw.actor_role} sin autorización RBAC para transición ${raw.next_state}.`,
           resolved_at: nowEcIso(),
         });
-        seenIdempotencyKeys.set(idemp, rec);
+        // The key stays free: the same event may come back with a valid credential.
         results.push(rec);
         continue;
       }
@@ -685,7 +691,7 @@ export function processDeltaBatch(events: SyncDeltaEvent[]): {
       entity_key: entityKey,
       entity_type: raw.entity_type,
       entity_id: raw.entity_id,
-      state: raw.next_state,
+      state: nextState,
       hlc,
       last_actor_role: raw.actor_role,
       last_origin_layer: raw.origin_layer,

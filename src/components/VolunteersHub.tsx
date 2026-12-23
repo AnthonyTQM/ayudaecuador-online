@@ -15,6 +15,7 @@ import type { TacticalRoleId } from '../data/tacticalCatalog';
 import { ECUADOR_PROVINCES, type PreviewCenter } from '../types/sitedeck';
 import WorkerClientHub from './WorkerClientHub';
 import ListSkeleton from './shell/ListSkeleton';
+import { curatorAuthHeaders } from '../lib/curatorSession';
 
 type VolunteerSubTab = 'log' | 'register' | 'directory' | 'worker';
 
@@ -610,9 +611,8 @@ export default function VolunteersHub({
     try {
       const res = await fetch(`/api/v1/volunteers/activities/${encodeURIComponent(id)}/verify`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
-          actor_role: activeRole,
           status,
           note:
             status === 'verificado'
@@ -1070,8 +1070,8 @@ export default function VolunteersHub({
               </h3>
               <span className="text-xs text-slate-500 dark:text-slate-400">
                 {canVerify
-                  ? `Tu rol (${activeRole}) puede validar horas.`
-                  : 'Cambia a rol Coordinador, Centro, Medio o Super admin para validar horas.'}
+                  ? `El rol ${activeRole} puede validar horas con su credencial activa.`
+                  : 'Validar horas requiere credencial de Coordinador, Centro, Medio o Super admin.'}
               </span>
             </div>
 

@@ -13,6 +13,8 @@ Diseño optimizado para conectividad degradada, asimetría de cómputo y antifra
 - Campos obligatorios: `event_id`, `idempotency_key`, `origin_node_id`, `origin_layer`, `hlc` (`wall_ms`, `logical`, `node_id`), `entity_type`, `entity_id`, `prev_state`, `next_state`, `actor_did`, `actor_role`, `reason`, `payload_hash`.
 - Reglas deterministas:
   - Idempotencia primero (`duplicate_ignored`).
+  - `actor_role` vale solo hasta el rol de la credencial que envía el lote (`Authorization: Bearer`, ver `CURATOR_TOKENS`); sin credencial el evento entra como `public_user`.
+  - Revocar exige un rol con permiso de revocación; si no, `rejected_rbac`.
   - Rechazo por desfase futuro `> 15 min` (`rejected_clock_skew`).
   - Estados terminales (`revoked`, `custody_closed`, `delivered_verified`) nunca se sobrescriben (`rejected_terminal_state`).
   - Deltas de `python_bridge` hacia identidad verificada o liberación crítica caen en `agent_quarantine`.

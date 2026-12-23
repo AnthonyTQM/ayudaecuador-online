@@ -13,6 +13,7 @@ import {
 import ListSkeleton from './shell/ListSkeleton';
 import type { TacticalRoleId } from '../data/tacticalCatalog';
 import { ECUADOR_PROVINCES } from '../types/sitedeck';
+import { curatorAuthHeaders } from '../lib/curatorSession';
 
 interface SourceAuditEntry {
   timestamp: string;
@@ -227,7 +228,7 @@ export default function SourceRepositoryHub({
     setNotice('');
     const res = await fetch('/api/v1/sources', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         title: newTitle,
         issuer_name: newIssuer,
@@ -237,7 +238,6 @@ export default function SourceRepositoryHub({
         address_summary: newAddr,
         items_summary: newItems,
         source_url: newUrl || null,
-        actor_role: activeRole,
       }),
     });
     const d = (await res.json()) as { source?: SourceRecordClient; duplicate_detected?: boolean; error?: string };
@@ -266,10 +266,9 @@ export default function SourceRepositoryHub({
     setNotice('');
     const res = await fetch(`/api/v1/sources/${encodeURIComponent(reviewTarget.code)}/review`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
         action: reviewAction,
-        actor_role: activeRole,
         reason: reviewReason,
         new_tier: reviewAction === 'approve' ? reviewTier : undefined,
       }),

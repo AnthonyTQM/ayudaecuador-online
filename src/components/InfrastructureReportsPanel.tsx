@@ -3,6 +3,7 @@ import { CloudOff, LocateFixed, RefreshCw, Wifi } from 'lucide-react';
 import type { TacticalRoleId } from '../data/tacticalCatalog';
 import { ECUADOR_PROVINCES } from '../types/sitedeck';
 import ListSkeleton from './shell/ListSkeleton';
+import { curatorAuthHeaders } from '../lib/curatorSession';
 
 export type InfraCategory =
   | 'dano_estructural'
@@ -225,9 +226,8 @@ export default function InfrastructureReportsPanel({
   const handleAdvanceStatus = async (id: string, status: InfraStatus) => {
     const res = await fetch(`/api/v1/infrastructure/${encodeURIComponent(id)}`, {
       method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
+      headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
-        actor_role: activeRole,
         status,
         assigned_entity: status === 'en_evaluacion' ? 'Equipo técnico / GAD' : undefined,
       }),
@@ -235,6 +235,9 @@ export default function InfrastructureReportsPanel({
     if (res.ok) {
       setNotice(`Estado actualizado a ${status.replace(/_/g, ' ')}.`);
       void loadReports();
+    } else {
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      setNotice(d.error || 'No se pudo actualizar el estado.');
     }
   };
 

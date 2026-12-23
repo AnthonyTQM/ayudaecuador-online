@@ -23,6 +23,7 @@ import type {
   ReunificationSummary,
 } from '../types/reunification';
 import ListSkeleton from './shell/ListSkeleton';
+import { curatorAuthHeaders } from '../lib/curatorSession';
 
 interface ReunificationPhase2DeckProps {
   activeRole: TacticalRoleId;
@@ -450,9 +451,8 @@ export default function ReunificationPhase2Deck({ activeRole }: ReunificationPha
     try {
       const res = await fetch(`/api/v2/reunification/cases/${caseId}/moderate`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
-          actor_role: activeRole,
           decision,
           note: 'Revisión realizada por equipo autorizado.',
         }),
@@ -473,9 +473,8 @@ export default function ReunificationPhase2Deck({ activeRole }: ReunificationPha
     try {
       const res = await fetch(`/api/v2/reunification/matches/${matchId}/review`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
-          actor_role: activeRole,
           decision,
           note:
             decision === 'confirm_reunion'
@@ -508,9 +507,8 @@ export default function ReunificationPhase2Deck({ activeRole }: ReunificationPha
     try {
       const res = await fetch(`/api/v2/reunification/claims/${claimId}/review`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
-          actor_role: activeRole,
           decision,
           note:
             decision === 'authorize_supervised'

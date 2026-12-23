@@ -10,6 +10,7 @@ import {
   ShieldCheck,
   Terminal,
 } from 'lucide-react';
+import { curatorAuthHeaders } from '../lib/curatorSession';
 
 type PaquidermusRole = 'reader' | 'contributor' | 'verifier' | 'admin';
 
@@ -164,9 +165,8 @@ export function PaquidermusAppManager({ actorRole }: { actorRole: string }) {
     setFeedback(null);
     const res = await fetch('/api/v1/paquidermus/apps', {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({
-        actor_role: actorRole,
         name,
         organization,
         namespace,
@@ -193,8 +193,7 @@ export function PaquidermusAppManager({ actorRole }: { actorRole: string }) {
     setError(null);
     const res = await fetch(`/api/v1/paquidermus/apps/${id}/rotate`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ actor_role: actorRole }),
+      headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
     });
     const d = await res.json();
     if (!res.ok) {
@@ -210,8 +209,7 @@ export function PaquidermusAppManager({ actorRole }: { actorRole: string }) {
     setError(null);
     const res = await fetch(`/api/v1/paquidermus/apps/${id}/revoke`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ actor_role: actorRole }),
+      headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
     });
     const d = await res.json();
     if (!res.ok) {
@@ -285,7 +283,7 @@ export function PaquidermusAppManager({ actorRole }: { actorRole: string }) {
 
       {!canManage && (
         <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-sm text-amber-800 dark:text-amber-200">
-          Estás en modo <strong>{actorRole}</strong>. Para crear, rotar o revocar apps y tokens cambia tu rol superior a <strong>Coordinador</strong> o <strong>Super Admin</strong>.
+          Estás en modo <strong>{actorRole}</strong>. Para crear, rotar o revocar apps y tokens activa arriba una credencial de <strong>Coordinador</strong> o <strong>Super Admin</strong>.
         </div>
       )}
 

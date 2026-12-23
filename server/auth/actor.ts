@@ -5,6 +5,7 @@ export type ActorRole =
   | 'public'
   | 'field_reporter'
   | 'official_media'
+  | 'center_admin'
   | 'coordinator'
   | 'super_admin';
 
@@ -14,6 +15,9 @@ export const CURATOR_ROLES: ReadonlySet<ActorRole> = new Set([
   'official_media',
   'field_reporter',
 ]);
+
+/** Roles that may hold a credential. center_admin has one but cannot curate reports. */
+const CREDENTIAL_ROLES: ReadonlySet<ActorRole> = new Set([...CURATOR_ROLES, 'center_admin']);
 
 export const ONTOLOGY_ADMIN_ROLES: ReadonlySet<ActorRole> = new Set([
   'super_admin',
@@ -51,7 +55,7 @@ function timingSafeEqualHex(a: string, b: string): boolean {
 
 function parseRole(raw: string): ActorRole | null {
   const role = raw.trim() as ActorRole;
-  if (CURATOR_ROLES.has(role)) return role;
+  if (CREDENTIAL_ROLES.has(role)) return role;
   return null;
 }
 
@@ -94,7 +98,7 @@ function readSession(token: string, secret: string): SessionPayload | null {
   if (a.length !== b.length || !crypto.timingSafeEqual(a, b)) return null;
   try {
     const parsed = JSON.parse(Buffer.from(body, 'base64url').toString('utf8')) as SessionPayload;
-    if (!parsed?.role || !CURATOR_ROLES.has(parsed.role)) return null;
+    if (!parsed?.role || !CREDENTIAL_ROLES.has(parsed.role)) return null;
     if (!parsed.token_hash || !/^[a-f0-9]{64}$/.test(parsed.token_hash)) return null;
     if (!Number.isFinite(parsed.exp) || parsed.exp < Date.now()) return null;
     return parsed;
@@ -119,15 +123,12 @@ function readCookie(req: Request, name: string): string | null {
   return null;
 }
 
-function bearerToken(req: Request): string | null {
+/** Both headers count: internal messaging uses Authorization for the sender's identity session. */
+function presentedTokens(req: Request): string[] {
   const header = req.headers.authorization;
-  if (typeof header === 'string' && header.toLowerCase().startsWith('bearer ')) {
-    const token = header.slice(7).trim();
-    return token || null;
-  }
+  const bearer = typeof header === 'string' && header.toLowerCase().startsWith('bearer ') ? header.slice(7) : '';
   const alt = req.headers['x-curator-token'];
-  if (typeof alt === 'string' && alt.trim()) return alt.trim();
-  return null;
+  return [bearer, typeof alt === 'string' ? alt : ''].map((token) => token.trim()).filter(Boolean);
 }
 
 export function resolveRoleFromToken(rawToken: string): ActorRole | null {
@@ -151,8 +152,7 @@ export interface ResolvedActor {
  * Client-supplied actor_role in body or query is ignored.
  */
 export function resolveActor(req: Request): ResolvedActor {
-  const token = bearerToken(req);
-  if (token) {
+  for (const token of presentedTokens(req)) {
     const role = resolveRoleFromToken(token);
     if (role) return { role, authenticated: true, source: 'bearer' };
   }
@@ -175,6 +175,23 @@ export function isCuratorRole(role: string): boolean {
 
 export function isOntologyAdminRole(role: string): boolean {
   return ONTOLOGY_ADMIN_ROLES.has(role as ActorRole);
+}
+
+/** Answers 401 without a credential, 403 when its role is not allowed. */
+export function requireRole(
+  req: Request,
+  res: Response,
+  allowed: ReadonlySet<string>,
+  forbiddenMessage: string
+): ResolvedActor | null {
+  const actor = resolveActor(req);
+  if (actor.authenticated && allowed.has(actor.role)) return actor;
+  res.status(actor.authenticated ? 403 : 401).json({
+    error: actor.authenticated
+      ? forbiddenMessage
+      : 'Se requiere una credencial válida. Elegir un rol en pantalla no autoriza esta acción.',
+  });
+  return null;
 }
 
 export function requireCurator(req: Request, res: Response): ResolvedActor | null {

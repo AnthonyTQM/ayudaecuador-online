@@ -30,6 +30,7 @@ import {
   type RegisteredEmergency,
 } from '../types/sitedeck';
 import ListSkeleton from './shell/ListSkeleton';
+import { curatorAuthHeaders } from '../lib/curatorSession';
 
 interface FactCheckDeskProps {
   activeRole: TacticalRoleId;
@@ -257,7 +258,7 @@ export default function FactCheckDesk({
     try {
       const res = await fetch('/api/v1/factcheck', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           headline,
           claim_summary: claimSummary,
@@ -274,7 +275,6 @@ export default function FactCheckDesk({
           reference_source_url: refUrl,
           submitted_by_name: authorName || (isEditor ? 'Redacción verificada' : 'Reporte ciudadano'),
           ai_analysis: aiAnalysis,
-          actor_role: activeRole,
         }),
       });
       const json = await res.json();
@@ -307,9 +307,8 @@ export default function FactCheckDesk({
     try {
       const res = await fetch(`/api/v1/factcheck/${encodeURIComponent(id)}/review`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
-          actor_role: activeRole,
           verdict: reviewVerdict,
           explanation: reviewExplanation,
           reference_source_url: reviewRefUrl,
@@ -350,7 +349,7 @@ export default function FactCheckDesk({
     try {
       const res = await fetch('/api/v1/emergencies', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
           title: emTitle,
           category: emCategory,
@@ -363,7 +362,6 @@ export default function FactCheckDesk({
           event_date: emDate,
           summary: emSummary,
           recommended_categories: emNeeds,
-          actor_role: activeRole,
           validate_now: isEditor && emValidateNow,
         }),
       });
@@ -396,9 +394,8 @@ export default function FactCheckDesk({
     try {
       const res = await fetch(`/api/v1/emergencies/${encodeURIComponent(id)}/status`, {
         method: 'PATCH',
-        headers: { 'Content-Type': 'application/json' },
+        headers: curatorAuthHeaders({ 'Content-Type': 'application/json' }),
         body: JSON.stringify({
-          actor_role: activeRole,
           status,
           note: `Actualizado a ${EMERGENCY_STATUS_LABELS[status]} desde mesa editorial.`,
         }),
@@ -496,7 +493,7 @@ export default function FactCheckDesk({
 
         <p className="text-xs text-slate-500">
           {isEditor
-            ? 'Puedes validar emergencias y publicar veredictos públicos.'
+            ? 'Con tu credencial activa puedes validar emergencias y publicar veredictos.'
             : 'Modo ciudadano: tus envíos pasan a revisión de periodistas verificados.'}
         </p>
       </div>

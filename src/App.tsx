@@ -28,6 +28,7 @@ import { OntologyAtlasHub } from './components/OntologyAtlasHub';
 import { PaquidermusAppManager } from './components/PaquidermusAppManager';
 import { OfflineBanner, PWAInstallButton } from './components/PWAInstallButton';
 import DataSaverToggle from './components/DataSaverToggle';
+import { CuratorTokenBar } from './components/CuratorTokenBar';
 import QuickHelpCompass from './components/QuickHelpCompass';
 import { QuickIntakeHub } from './components/QuickIntakeHub';
 import ReunificationPhase2Deck from './components/ReunificationPhase2Deck';
@@ -43,6 +44,7 @@ import TacticalNewsPanel from './components/TacticalNewsPanel';
 import { UcantoMeshHub } from './components/UcantoMeshHub';
 import VolunteersHub from './components/VolunteersHub';
 import { useUiPreferences } from './context/UiPreferencesContext';
+import { hasCuratorSessionHint, readCuratorSession } from './lib/curatorSession';
 import { OFFICIAL_ASAMBLEA_CENTERS } from './data/officialAsambleaCenters';
 import { OFFICIAL_MTDH_CENTERS } from './data/officialMtdhCenters';
 import {
@@ -83,6 +85,18 @@ const VIEW_TITLES: Record<WorkspaceView, string> = {
   api: 'API pública y conectores MCP',
 };
 
+/** Views with staff actions the server only accepts with a credential. Intake and ontology bring their own bar. */
+const CREDENTIAL_VIEWS: ReadonlySet<WorkspaceView> = new Set([
+  'centers',
+  'infra',
+  'volunteers',
+  'verification',
+  'paquidermus',
+  'mesh',
+  'federated',
+  'reunification',
+]);
+
 export default function App() {
   const { setDrawerOpen } = useUiPreferences();
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -102,6 +116,17 @@ export default function App() {
   const [volunteerInitialTab, setVolunteerInitialTab] = useState<'register' | 'log' | 'directory' | 'worker'>('register');
   const [apiSubTab, setApiSubTab] = useState<ApiSubTab>('endpoints');
   const [activeRole, setActiveRole] = useState<TacticalRoleId>('public');
+  const handleCredentialChange = useCallback((session: { authenticated: boolean; role: string }) => {
+    if (!session.authenticated) return;
+    setActiveRole(session.role === 'field_reporter' ? 'reporter' : (session.role as TacticalRoleId));
+  }, []);
+  // A staff session outlives the tab. Show it on load so nobody uses the app with it open unknowingly.
+  useEffect(() => {
+    if (!hasCuratorSessionHint()) return;
+    const controller = new AbortController();
+    void readCuratorSession(controller.signal).then(handleCredentialChange);
+    return () => controller.abort();
+  }, [handleCredentialChange]);
   const [selectedProvince, setSelectedProvince] = useState<string>('');
 
   // Only real verified official public centers (zero fabricated sample data).
@@ -424,6 +449,12 @@ export default function App() {
         <OfflineBanner />
 
         <main id="contenido" className="flex-1 w-full max-w-[1380px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 cq-shell">
+          {activeRole !== 'public' && CREDENTIAL_VIEWS.has(activeView) && (
+            <div className="mb-6">
+              <CuratorTokenBar onSessionChange={handleCredentialChange} />
+            </div>
+          )}
+
           {activeView === 'home' && (
             <div className="space-y-12 sm:space-y-14">
               <CitizenHome

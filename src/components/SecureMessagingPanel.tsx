@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Flag, Lock, MessageSquare, Send, ShieldAlert } from 'lucide-react';
 import type { TacticalRoleId } from '../data/tacticalCatalog';
+import { readCuratorToken } from '../lib/curatorSession';
 
 interface IdentitySession {
   sender_id: string;
@@ -33,6 +34,15 @@ interface MessageThread {
 
 const MODERATOR_ROLES = new Set<TacticalRoleId>(['super_admin', 'coordinator', 'official_media', 'center_admin']);
 
+/** Citizen mode leaves out any staff session still open in this browser, so it never shows other people's threads. */
+function messagingRequest(authToken: string, isModerator: boolean, json = false): RequestInit {
+  const headers: Record<string, string> = json ? { 'Content-Type': 'application/json' } : {};
+  if (authToken) headers.Authorization = `Bearer ${authToken}`;
+  const curatorToken = isModerator ? readCuratorToken() : '';
+  if (curatorToken) headers['X-Curator-Token'] = curatorToken;
+  return { headers, credentials: isModerator ? 'same-origin' : 'omit' };
+}
+
 export default function SecureMessagingPanel({
   activeRole,
   targetSlug,
@@ -63,17 +73,21 @@ export default function SecureMessagingPanel({
 
   const loadThreads = useCallback(async () => {
     if (!authToken && !isModerator) return;
-    const headers: Record<string, string> = {};
-    if (authToken) headers.Authorization = `Bearer ${authToken}`;
-    const res = await fetch(
-      `/api/v1/messages/threads?target_slug=${encodeURIComponent(targetSlug)}&actor_role=${encodeURIComponent(activeRole)}`,
-      { headers }
-    );
+    const res = await fetch(`/api/v1/messages/threads?target_slug=${encodeURIComponent(targetSlug)}`, messagingRequest(authToken, isModerator));
     if (res.ok) {
       const d = (await res.json()) as { threads?: MessageThread[] };
       setThreads(d.threads || []);
+    } else if (res.status === 401) {
+      setThreads([]);
+      if (isModerator) {
+        setNotice('Para moderar conversaciones activa primero tu credencial.');
+      } else {
+        setAuthToken('');
+        setSession(null);
+        setNotice('Tu identificación venció. Vuelve a identificarte para ver tus mensajes.');
+      }
     }
-  }, [authToken, isModerator, targetSlug, activeRole]);
+  }, [authToken, isModerator, targetSlug]);
 
   useEffect(() => {
     void loadThreads();
@@ -130,27 +144,25 @@ export default function SecureMessagingPanel({
   const handleReply = async (threadId: string) => {
     const text = (replyDrafts[threadId] || '').trim();
     if (text.length < 2) return;
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (authToken) headers.Authorization = `Bearer ${authToken}`;
     const res = await fetch(`/api/v1/messages/threads/${encodeURIComponent(threadId)}/reply`, {
       method: 'POST',
-      headers,
-      body: JSON.stringify({ message: text, actor_role: activeRole }),
+      ...messagingRequest(authToken, isModerator, true),
+      body: JSON.stringify({ message: text }),
     });
     if (res.ok) {
       setReplyDrafts((prev) => ({ ...prev, [threadId]: '' }));
       void loadThreads();
+    } else {
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      setNotice(d.error || 'No se pudo enviar la respuesta.');
     }
   };
 
   const handleFlag = async (threadId: string, status: 'denunciado' | 'bloqueado') => {
-    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-    if (authToken) headers.Authorization = `Bearer ${authToken}`;
     const res = await fetch(`/api/v1/messages/threads/${encodeURIComponent(threadId)}/flag`, {
       method: 'PATCH',
-      headers,
+      ...messagingRequest(authToken, isModerator, true),
       body: JSON.stringify({
-        actor_role: activeRole,
         status,
         reason: status === 'bloqueado' ? 'Bloqueado por moderación preventiva.' : 'Denunciado por posible uso indebido.',
       }),
@@ -158,6 +170,9 @@ export default function SecureMessagingPanel({
     if (res.ok) {
       setNotice(status === 'bloqueado' ? 'Conversación bloqueada y auditada.' : 'Denuncia registrada en el historial de auditoría.');
       void loadThreads();
+    } else {
+      const d = (await res.json().catch(() => ({}))) as { error?: string };
+      setNotice(d.error || 'No se pudo actualizar la conversación.');
     }
   };
 
