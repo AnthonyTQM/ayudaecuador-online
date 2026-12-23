@@ -117,11 +117,13 @@ export default function App() {
   const [volunteerInitialTab, setVolunteerInitialTab] = useState<'register' | 'log' | 'directory' | 'worker'>('register');
   const [apiSubTab, setApiSubTab] = useState<ApiSubTab>('endpoints');
   const [activeRole, setActiveRole] = useState<TacticalRoleId>('public');
+  const [credentialRevision, setCredentialRevision] = useState(0);
   const credentialWasActive = useRef(false);
   const handleCredentialChange = useCallback((session: { authenticated: boolean; role: string }) => {
     if (session.authenticated) {
       credentialWasActive.current = true;
       setActiveRole(session.role === 'field_reporter' ? 'reporter' : (session.role as TacticalRoleId));
+      setCredentialRevision((value) => value + 1);
       return;
     }
     // Al cerrar una sesión real se vuelve a la vista pública para no dejar datos internos en pantalla.
@@ -129,6 +131,7 @@ export default function App() {
     if (credentialWasActive.current) {
       credentialWasActive.current = false;
       setActiveRole('public');
+      setCredentialRevision((value) => value + 1);
     }
   }, []);
   // A staff session outlives the tab. Show it on load so nobody uses the app with it open unknowingly.
@@ -766,6 +769,7 @@ export default function App() {
             <DonorPortalSection
               centers={centers}
               activeRole={activeRole}
+              credentialRevision={credentialRevision}
               initialProvince={donorPresetProvince}
               initialEmergencyType={donorPresetEmergency}
               onFocusCenter={(slug) => {

@@ -6,6 +6,7 @@ import {
   SECTOR_PRIORITY_ORDER,
   type DonationLot,
   type DonationTrackingStatus,
+  type StaffDonationLot,
   type DonorActorType,
   type DonorIntentType,
   type EmergencyTypeId,
@@ -25,7 +26,7 @@ const ALL_DONATION_CENTERS: PreviewCenter[] = [
   ...OFFICIAL_ASAMBLEA_CENTERS,
 ];
 
-interface InternalDonationLot extends DonationLot {
+interface InternalDonationLot extends StaffDonationLot {
   private_contact_enc: string;
   /** Hash del código impreso en la etiqueta. Los lotes anteriores no lo tienen y solo los confirma el equipo. */
   delivery_code_hash?: string;
@@ -277,16 +278,49 @@ export function computePriorityMatches(input: {
 
 const lotsStore: InternalDonationLot[] = [];
 
-function toPublicLot(lot: InternalDonationLot): DonationLot {
-  const { private_contact_enc: _contact, delivery_code_hash: _code, ...pub } = lot;
-  return pub;
+function toStaffLot(lot: InternalDonationLot): StaffDonationLot {
+  const { private_contact_enc: _contact, delivery_code_hash: _code, ...staff } = lot;
+  return staff;
 }
 
-export function listPublicDonationLots(filters?: {
+/**
+ * DTO público: sin nombres de donante o receptor, sin notas libres del historial,
+ * sin huella de evidencia y sin secretos internos. También se aplica a respuestas de creación y confirmación.
+ */
+function toPublicLot(lot: InternalDonationLot): DonationLot {
+  const {
+    private_contact_enc: _contact,
+    delivery_code_hash: _code,
+    donor_name: _donor,
+    history,
+    qr_confirmation,
+    ...rest
+  } = lot;
+  return {
+    ...rest,
+    history: history.map(({ status, timestamp }) => ({ status, timestamp })),
+    ...(qr_confirmation
+      ? {
+          qr_confirmation: {
+            confirmed_at: qr_confirmation.confirmed_at,
+            has_signature: qr_confirmation.has_signature,
+            source_mode: qr_confirmation.source_mode,
+          },
+        }
+      : {}),
+  };
+}
+
+interface DonationListFilters {
   status?: string;
   category?: string;
   q?: string;
-}): DonationLot[] {
+}
+
+function filterDonationLots(
+  filters: DonationListFilters | undefined,
+  haystack: (lot: InternalDonationLot) => string
+): InternalDonationLot[] {
   const st = (filters?.status || '').trim().toLowerCase();
   const cat = (filters?.category || '').trim().toLowerCase();
   const q = (filters?.q || '').trim().toLowerCase();
@@ -295,14 +329,27 @@ export function listPublicDonationLots(filters?: {
     .filter((lot) => {
       if (st && lot.status !== st) return false;
       if (cat && lot.category !== cat) return false;
-      if (q) {
-        const hay = `${lot.folio} ${lot.donor_name} ${lot.item_description} ${lot.target_center_name} ${lot.target_province}`.toLowerCase();
-        if (!hay.includes(q)) return false;
-      }
+      if (q && !haystack(lot).toLowerCase().includes(q)) return false;
       return true;
     })
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))
-    .map(toPublicLot);
+    .sort((a, b) => b.created_at.localeCompare(a.created_at));
+}
+
+/** Búsqueda pública: nunca incluye nombres de personas como criterio ni como resultado. */
+export function listPublicDonationLots(filters?: DonationListFilters): DonationLot[] {
+  return filterDonationLots(
+    filters,
+    (lot) => `${lot.folio} ${lot.item_description} ${lot.target_center_name} ${lot.target_province}`
+  ).map(toPublicLot);
+}
+
+/** Vista interna para roles de entregas: incluye nombres y trazabilidad operativa, nunca contactos cifrados ni hashes secretos. */
+export function listStaffDonationLots(filters?: DonationListFilters): StaffDonationLot[] {
+  return filterDonationLots(
+    filters,
+    (lot) =>
+      `${lot.folio} ${lot.donor_name} ${lot.item_description} ${lot.target_center_name} ${lot.target_province} ${lot.qr_confirmation?.receiver_name || ''}`
+  ).map(toStaffLot);
 }
 
 export function getPublicDonationLot(folio: string): DonationLot | null {

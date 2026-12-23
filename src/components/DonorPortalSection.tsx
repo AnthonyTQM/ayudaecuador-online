@@ -29,12 +29,15 @@ import {
   type NeedCategory,
   type PreviewCenter,
   type PriorityMatchItem,
+  type StaffDonationLot,
 } from '../types/sitedeck';
 import ListSkeleton from './shell/ListSkeleton';
 
 interface DonorPortalSectionProps {
   centers: PreviewCenter[];
   activeRole?: TacticalRoleId;
+  /** Cambia cuando se abre o cierra una sesión real para recargar la vista interna o pública. */
+  credentialRevision?: number;
   initialProvince?: string;
   initialEmergencyType?: EmergencyTypeId | '';
   onFocusCenter?: (centerSlug: string) => void;
@@ -79,6 +82,7 @@ function sanitizeSvgMarkup(svg: string): string {
 export default function DonorPortalSection({
   centers,
   activeRole = 'public',
+  credentialRevision = 0,
   initialProvince = '',
   initialEmergencyType = '',
   onFocusCenter,
@@ -110,8 +114,8 @@ export default function DonorPortalSection({
   const [deliveryCodes, setDeliveryCodes] = useState<Record<string, string>>({});
   const [copiedCode, setCopiedCode] = useState(false);
 
-  // Tracking lots state
-  const [lots, setLots] = useState<DonationLot[]>([]);
+  // Tracking lots state. El público recibe DonationLot; el equipo recibe StaffDonationLot.
+  const [lots, setLots] = useState<Array<DonationLot | StaffDonationLot>>([]);
   const [lotsLoading, setLotsLoading] = useState(false);
   const [trackSearch, setTrackSearch] = useState('');
   const [trackStatusFilter, setTrackStatusFilter] = useState('');
@@ -181,17 +185,24 @@ export default function DonorPortalSection({
       const params = new URLSearchParams();
       if (trackStatusFilter) params.set('status', trackStatusFilter);
       if (trackSearch.trim()) params.set('q', trackSearch.trim());
-      const res = await fetch(`/api/v1/donations?${params.toString()}`);
-      const json = await res.json();
+      // Solo el equipo de entregas con credencial activa pide la vista interna con nombres.
+      if (isDeliveryTeam) params.set('include_private', 'true');
+      const res = await fetch(`/api/v1/donations?${params.toString()}`, {
+        headers: isDeliveryTeam ? curatorAuthHeaders() : undefined,
+      });
+      const json = await res.json().catch(() => ({}));
       if (res.ok && Array.isArray(json.donations)) {
-        setLots(json.donations);
+        setLots(json.donations as Array<DonationLot | StaffDonationLot>);
+      } else if (!res.ok) {
+        setLots([]);
+        setTrackError(json.error || 'No se pudo cargar el listado de lotes en este momento.');
       }
     } catch {
       setTrackError('No se pudo cargar el listado de lotes en este momento.');
     } finally {
       setLotsLoading(false);
     }
-  }, [trackStatusFilter, trackSearch]);
+  }, [trackStatusFilter, trackSearch, isDeliveryTeam, credentialRevision]);
 
   useEffect(() => {
     loadMatches();
@@ -760,7 +771,11 @@ export default function DonorPortalSection({
                   type="text"
                   value={trackSearch}
                   onChange={(e) => setTrackSearch(e.target.value)}
-                  placeholder="Buscar por folio, donante, entidad o provincia"
+                  placeholder={
+                    isDeliveryTeam
+                      ? 'Buscar por folio, donante, receptor, entidad o provincia'
+                      : 'Buscar por folio, aporte, entidad o provincia'
+                  }
                   className="nb-input w-full pl-9 pr-3 py-2 text-xs"
                 />
               </div>
@@ -780,7 +795,9 @@ export default function DonorPortalSection({
               </select>
             </div>
             <p className="text-xs text-slate-500">
-              Contactos privados cifrados (no visibles públicamente).
+              {isDeliveryTeam
+                ? 'Vista interna autorizada: incluye nombres para la operación logística.'
+                : 'Seguimiento público: sin nombres de donante ni de receptor.'}
             </p>
           </div>
 
@@ -795,7 +812,7 @@ export default function DonorPortalSection({
               <table className="w-full text-sm border-collapse min-w-[780px]">
                 <thead>
                   <tr className="border-b border-slate-200 text-left text-xs font-medium text-slate-500 bg-slate-50/60">
-                    <th className="py-3 px-4">Folio / Donante</th>
+                    <th className="py-3 px-4">{isDeliveryTeam ? 'Folio / Donante' : 'Folio'}</th>
                     <th className="py-3 px-3">Aporte</th>
                     <th className="py-3 px-3">Entidad destino</th>
                     <th className="py-3 px-3 text-right">Prioridad</th>
@@ -819,7 +836,9 @@ export default function DonorPortalSection({
                       <tr key={lot.folio} className="hover:bg-slate-50">
                         <td className="py-3.5 px-4 align-top">
                           <p className="font-mono text-xs font-semibold text-slate-900">{lot.folio}</p>
-                          <p className="text-xs text-slate-600 mt-0.5">{lot.donor_name}</p>
+                          {isDeliveryTeam && 'donor_name' in lot && (
+                            <p className="text-xs text-slate-600 mt-0.5">{lot.donor_name}</p>
+                          )}
                         </td>
                         <td className="py-3.5 px-3 align-top">
                           <p className="text-xs font-medium text-slate-900">

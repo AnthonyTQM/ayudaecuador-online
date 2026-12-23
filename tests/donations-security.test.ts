@@ -148,7 +148,8 @@ describe('donaciones: entrega verificable y cambios solo autorizados', { timeout
     const listed = await jsonFetch(`${server.baseUrl}/api/v1/donations`);
     const verified = (listed.body.donations as Array<Record<string, any>>).find((item) => item.folio === a.folio);
     assert.equal(verified?.status, 'verificado');
-    assert.equal(verified?.qr_confirmation?.receiver_name, 'Receptor Sintetico');
+    assert.equal('receiver_name' in (verified?.qr_confirmation || {}), false);
+    assert.deepEqual(Object.keys(verified?.qr_confirmation || {}).sort(), ['confirmed_at', 'has_signature', 'source_mode']);
     assert.equal('delivery_code_hash' in (verified || {}), false);
 
     const repeated = await confirm(a, { delivery_code: codeA }, undefined, 'reintento-1');

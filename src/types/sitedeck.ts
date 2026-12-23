@@ -404,10 +404,31 @@ export interface PriorityMatchItem {
   reasons: string[];
 }
 
+export interface PublicDonationHistoryEntry {
+  status: DonationTrackingStatus;
+  timestamp: string;
+}
+
+export interface StaffDonationHistoryEntry extends PublicDonationHistoryEntry {
+  note: string;
+}
+
+export interface PublicDonationQrConfirmation {
+  confirmed_at: string;
+  has_signature: boolean;
+  source_mode: 'online' | 'offline_sync';
+}
+
+export interface StaffDonationQrConfirmation extends PublicDonationQrConfirmation {
+  receiver_name: string;
+  receiver_note: string | null;
+  evidence_photo_sha256: string | null;
+}
+
+/** Lo que cualquiera puede consultar: sin nombres, notas libres ni huellas de evidencia. */
 export interface DonationLot {
   folio: string;
   actor_type: DonorActorType;
-  donor_name: string;
   intent: DonorIntentType;
   category: NeedCategory;
   item_description: string;
@@ -422,15 +443,15 @@ export interface DonationLot {
   short_url: string;
   created_at: string;
   updated_at: string;
-  history: { status: DonationTrackingStatus; timestamp: string; note: string }[];
-  qr_confirmation?: {
-    confirmed_at: string;
-    receiver_name: string;
-    receiver_note: string | null;
-    has_signature: boolean;
-    evidence_photo_sha256: string | null;
-    source_mode: 'online' | 'offline_sync';
-  };
+  history: PublicDonationHistoryEntry[];
+  qr_confirmation?: PublicDonationQrConfirmation;
+}
+
+/** Vista interna para el equipo de entregas; nunca se devuelve sin credencial. */
+export interface StaffDonationLot extends Omit<DonationLot, 'history' | 'qr_confirmation'> {
+  donor_name: string;
+  history: StaffDonationHistoryEntry[];
+  qr_confirmation?: StaffDonationQrConfirmation;
 }
 
 export interface IntelligenceFeedEntry {

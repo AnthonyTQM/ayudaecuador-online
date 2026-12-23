@@ -104,6 +104,7 @@ import {
   getPublicDonationLot,
   isDeliveryCodeValid,
   listPublicDonationLots,
+  listStaffDonationLots,
   normalizeActorType,
   normalizeCategory,
   normalizeIntent,
@@ -884,9 +885,14 @@ app.get('/api/v1/openapi.json', (req, res) => {
       },
       '/api/v1/donations': {
         get: {
-          summary: 'Listado público de lotes de donación registrados (sin exponer contactos privados)',
+          summary: 'Listado de lotes de donación registrados; el público no recibe nombres ni notas operativas',
+          description: 'Sin credencial devuelve el DTO público saneado: sin donor_name, receiver_name, receiver_note, huella de evidencia ni notas libres. Con include_private=true y credencial de super_admin, coordinator, center_admin o field_reporter devuelve la vista interna del equipo de entregas con Cache-Control: no-store, private.',
           security: [],
-          responses: { '200': { description: 'Lotes y cadena de seguimiento' } },
+          responses: {
+            '200': { description: 'Lotes y seguimiento; pii_redacted indica si es vista pública o interna' },
+            '401': { description: 'include_private=true sin credencial' },
+            '403': { description: 'include_private=true con un rol que no opera entregas' },
+          },
         },
         post: {
           summary: 'Registra intención/compromiso de empresa, organización o ciudadano con folio único DON-EC-...',
@@ -2465,6 +2471,24 @@ app.get('/api/v1/donations', (req, res) => {
   const status = typeof req.query.status === 'string' ? req.query.status : undefined;
   const category = typeof req.query.category === 'string' ? req.query.category : undefined;
   const q = typeof req.query.q === 'string' ? req.query.q : undefined;
+  const includePrivate = ['true', '1'].includes(String(req.query.include_private ?? '').trim().toLowerCase());
+
+  if (includePrivate) {
+    // Los nombres y la trazabilidad operativa solo salen con credencial del equipo de entregas.
+    const actor = requireDeliveryTeam(req, res);
+    if (!actor) return;
+    const lots = listStaffDonationLots({ status, category, q });
+    res.setHeader('Cache-Control', 'no-store, private');
+    res.json({
+      count: lots.length,
+      pii_redacted: false,
+      scope: 'delivery_team',
+      requested_by: actor.role,
+      donations: lots,
+    });
+    return;
+  }
+
   const lots = listPublicDonationLots({ status, category, q });
   res.json({
     count: lots.length,
@@ -2609,7 +2633,8 @@ app.post('/api/v1/donations/:folio/confirm-qr', (req, res) => {
   if (!result.deduplicated && result.lot) {
     appendAuditLog({
       actor_role: sourceMode === 'offline_sync' ? 'qr_offline_sync' : 'qr_scanner',
-      actor_label: receiverName.slice(0, 60),
+      // La auditoría de gobernanza es consultable: el nombre del receptor vive solo en la vista interna de entregas.
+      actor_label: sourceMode === 'offline_sync' ? 'Recepción QR sincronizada sin conexión' : 'Recepción confirmada por QR',
       ip: req.ip,
       user_agent: req.headers['user-agent'],
       action: 'donation.qr_confirmed',

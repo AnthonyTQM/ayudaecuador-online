@@ -70,6 +70,7 @@ cpanel_deploy/            Referencia de despliegue PHP / cPanel
 - Ninguna IA publica por su cuenta: las emergencias, los veredictos y las altas de centros exigen revisión humana.
 - El rol del equipo se toma exclusivamente de una credencial válida emitida en el servidor. Un `actor_role` enviado por el navegador se ignora.
 - Las donaciones nuevas reciben un código de entrega aleatorio que se muestra una sola vez. El servidor guarda solo su hash. Cambiar el estado logístico exige credencial de `super_admin`, `coordinator`, `center_admin` o `field_reporter`; confirmar la recepción exige ese código o una de esas credenciales. Los lotes antiguos sin código solo los confirma el equipo.
+- El seguimiento público de donaciones muestra folio, aporte, destino, estado y fechas. No incluye nombres de donante o receptor, notas libres del historial, huella de evidencia ni contactos cifrados, y la búsqueda pública no acepta nombres de personas. La vista interna con esos detalles operativos exige `include_private=true` y credencial del equipo de entregas; nunca devuelve el contacto cifrado ni el código o hash de entrega.
 - La consulta pública de Fase 2 muestra únicamente casos activos ya revisados, sin fotos pendientes, notas internas ni auditoría. La cola completa requiere credencial de `super_admin` u `official_media`.
 - La consulta pública de intake muestra únicamente registros aprobados y sin texto crudo, OCR, flyer ni notas de curaduría. La cola completa requiere credencial de curación. Renovar vigencia o degradar una ficha también exige esa credencial.
 - El módulo de personas y mascotas sigue aislado de RSS, feeds públicos, donaciones y analítica. Los contactos operativos publicados por entidades verificadas son visibles; los datos personales se minimizan según la LOPDP de Ecuador.
@@ -77,7 +78,7 @@ cpanel_deploy/            Referencia de despliegue PHP / cPanel
 ## Limitaciones conocidas
 
 - La persistencia en disco es parcial y usa instantáneas JSON para donaciones, reportes de intake, emergencias, verificaciones, vías y enlaces cortos. El resto de almacenes sigue en memoria. No sustituye una base de datos transaccional ni soporta varias instancias.
-- El listado público de donaciones todavía muestra nombres de donante y receptor. No se deben publicar datos personales reales en entornos de prueba. Las claves de cifrado aún pueden usar valores de desarrollo si faltan variables de entorno; configúralas siempre en producción.
+- Las claves de cifrado aún pueden usar valores de desarrollo si faltan variables de entorno; configúralas siempre en producción. La vista interna de entregas y la persistencia JSON contienen nombres operativos: requieren credencial y volumen privado, nunca un directorio público.
 - Las pruebas cubren autorización, privacidad, donaciones, ontología, persistencia y MCP. Faltan recorridos de navegador automatizados y pruebas de carga.
 - La búsqueda de personas y mascotas usa datos de demostración mientras se define el protocolo operativo. El análisis con IA de Fase 2 está apagado salvo `PHASE2_AI_ENABLED=true`.
 - La imagen Docker y la verificación de tipos estricta siguen pendientes de endurecimiento en los PR de despliegue y calidad.

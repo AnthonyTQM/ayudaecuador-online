@@ -26,8 +26,30 @@ Esta tabla resume solo los controles tocados por esta rama. Otras rutas editoria
 - `POST /api/v1/donations` sigue siendo público y devuelve `{ donation, delivery_code }`.
 - `delivery_code` es aleatorio, de 8 caracteres, con alfabeto `23456789ABCDEFGHJKMNPQRSTUVWXYZ`; evita `0`, `1`, `I`, `L` y `O`.
 - El código en claro solo se entrega en esa respuesta. El servidor guarda `sha256(folio:codigo)` en `delivery_code_hash`.
-- `toPublicLot` elimina `private_contact_enc` y `delivery_code_hash`. El código tampoco aparece en el listado público ni en el snapshot JSON en claro.
+- `toPublicLot` elimina `private_contact_enc`, `delivery_code_hash`, `donor_name`, los nombres y notas del receptor, la huella de evidencia y las notas libres del historial. El código tampoco aparece en el listado público ni en el snapshot JSON en claro.
 - Si se pierde el código, el equipo de entregas puede confirmar con su credencial. No hay recuperación del código para el donante.
+
+### Qué es público y qué es interno
+
+`GET /api/v1/donations` sin `include_private` devuelve el DTO público `DonationLot`:
+
+- Identificadores y logística: `folio`, `actor_type`, `intent`, `category`, `item_description`, `quantity`, `origin_province`, destino, prioridad, estado, enlace corto y fechas.
+- `history` solo contiene `{ status, timestamp }`; se eliminan todas las notas libres, que pueden contener nombres o teléfonos.
+- `qr_confirmation`, cuando existe, solo contiene `{ confirmed_at, has_signature, source_mode }`. No incluye `receiver_name`, `receiver_note` ni `evidence_photo_sha256`.
+- Nunca incluye `donor_name`, `private_contact_enc`, `delivery_code_hash` ni `delivery_code`.
+- La búsqueda pública `q` solo compara folio, descripción del aporte, nombre del centro destino y provincia destino. No busca por nombre de donante ni de receptor, para no convertirse en un oráculo de identidad.
+
+Estas reglas aplican también a la respuesta de creación, a la confirmación por QR y a la etiqueta de seguimiento.
+
+`GET /api/v1/donations?include_private=true` es la vista interna del equipo de entregas:
+
+- Exige `super_admin`, `coordinator`, `center_admin` o `field_reporter`. Sin credencial: 401. Rol ajeno como `official_media`: 403. Responde `Cache-Control: no-store, private`.
+- Devuelve `StaffDonationLot`: agrega `donor_name`, historial con notas operativas y confirmación con `receiver_name`, `receiver_note` y huella de evidencia para conciliación.
+- La búsqueda interna sí puede filtrar por nombre de donante o de receptor.
+- Tampoco expone `private_contact_enc`, `delivery_code_hash` ni `delivery_code`; el contacto sigue cifrado y el código solo lo conserva el donante.
+- Sin `include_private=true`, incluso una persona del equipo recibe únicamente el DTO público.
+
+En la interfaz, la tabla pública muestra solo folio y datos logísticos. Al activar una credencial de entregas se recargan los lotes con nombres para la operación interna y la búsqueda cambia su texto de ayuda. Al cerrar sesión se descarta la vista interna y se vuelve a consultar el DTO público.
 
 ### Cambiar estado logístico
 
@@ -96,19 +118,20 @@ Interfaz: las vistas de revisión, ontología y Fase 2 envían la credencial act
 - `CURATOR_TOKENS` y `SESSION_SECRET` son obligatorias para el trabajo del equipo. Sin la primera, toda acción protegida se rechaza.
 - `PHASE2_AI_ENABLED=false` por defecto; está documentada en `.env.example` y en el catálogo `/api/v1/meta/env`.
 - Las claves `LOPDP_HMAC_KEY`, `RECEIPT_SIGNING_KEY` y `PHASE2_CONTACT_KEY` deben ser estables. Esta rama aún no endurece sus respaldos de desarrollo; eso corresponde al tren de persistencia.
-- El listado público de donaciones todavía muestra nombres de donante y receptor; no está resuelto aquí.
+- La persistencia JSON y la vista interna contienen nombres de donante y receptor. El directorio de datos debe ser privado, escribible solo por el proceso Node y nunca público.
 - Los datos existentes en memoria se pierden al reiniciar. Antes de reemplazar una instancia oficial, exportar o respaldar lo necesario y avisar que los lotes antiguos solo los confirma el personal.
 
 ## 6. Cómo se verificó
 
 - `npm run lint`: sin errores.
-- `npm test`: 118 de 118 pruebas, incluidas las 62 aportadas por el PR #13 y 12 nuevas de esta rama.
+- `npm test`: 122 de 122 pruebas, incluidas las 62 aportadas por el PR #13, 12 de la base de seguridad y 4 nuevas de privacidad de donaciones.
 - `npm run build`: correcto.
 - GitHub Actions en el fork: Node 22 y 24, instalación congelada desde `bun.lock`, lint, pruebas y build en verde.
-- Caja negra local con datos sintéticos: autorización de donaciones, códigos de entrega, cola privada de intake, moderación de Fase 2, vista pública saneada y bloqueo de IA por defecto.
+- Caja negra local con datos sintéticos: autorización de donaciones, códigos de entrega, búsqueda pública sin oráculo de nombres, DTO público e interno, cola privada de intake, moderación de Fase 2, vista pública saneada y bloqueo de IA por defecto.
 
 Pruebas nuevas principales:
 
+- `tests/donations-privacy.test.ts`: DTO público sin nombres ni notas, búsqueda pública no inferencial, redacción en creación/confirmación/etiqueta y vista interna solo para roles de entregas.
 - `tests/donations-security.test.ts`: código de un solo uso, hash, roles de entrega, QR, idempotencia y conflicto.
 - `tests/donation-codes.test.ts`: lectura de etiquetas y formato del código.
 - `tests/privacy-public.test.ts`: vistas públicas de Fase 2 e intake, cola con credencial y compuerta de IA.
@@ -117,7 +140,8 @@ Pruebas nuevas principales:
 
 ## 7. Límites abiertos
 
-- Donaciones públicas aún exponen nombres de donante y receptor.
+- Las notas libres que el personal humano escriba en la auditoría de gobernanza siguen una política propia; esta rama no redacta texto arbitrario escrito por un operador autorizado.
+- La vista interna de entregas contiene nombres y debe tratarse como dato operativo sensible.
 - Claves de cifrado aún con respaldo débil si faltan variables.
 - Fase 2 no tiene descifrado recuperable en la app para revisar pruebas privadas.
 - La persistencia es parcial y en archivos JSON; el resto de almacenes sigue en memoria.
