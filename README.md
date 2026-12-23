@@ -5,6 +5,7 @@ Plataforma cívica abierta para coordinar ayuda humanitaria verificada en Ecuado
 - App: https://app.ayudaecuador.online
 - Portada pública: https://ayudaecuador.online
 - Documentación para colaboradores: [docs/DOCUMENTACION_COLABORADORES.md](docs/DOCUMENTACION_COLABORADORES.md)
+- Controles de seguridad y donaciones verificables: [docs/lean/14-endurecimiento-seguridad-base.md](docs/lean/14-endurecimiento-seguridad-base.md)
 - Licencia: [MITNC-1.0](LICENSE) (MIT con exclusión de Anthropic y Claude)
 
 ## Stack
