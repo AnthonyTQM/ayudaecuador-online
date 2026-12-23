@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import type { Request, Response } from 'express';
+import { getSessionSecret } from '../securitySecrets.ts';
 
 export type ActorRole =
   | 'public'
@@ -88,7 +89,7 @@ export function parseCuratorTokenBindings(raw = process.env.CURATOR_TOKENS || ''
 }
 
 function sessionSecret(): string {
-  return (process.env.SESSION_SECRET || '').trim();
+  return getSessionSecret();
 }
 
 function signSession(payload: SessionPayload, secret: string): string {

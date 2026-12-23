@@ -20,6 +20,7 @@ import { OFFICIAL_MTDH_CENTERS } from '../src/data/officialMtdhCenters.ts';
 import { getActiveValidatedEmergencies } from './editorialStore.ts';
 import { getOrCreateShortLink } from './shortLinksStore.ts';
 import { loadPersisted, savePersisted } from './persistence.ts';
+import { getLopdpHmacKey } from './securitySecrets.ts';
 
 const ALL_DONATION_CENTERS: PreviewCenter[] = [
   ...OFFICIAL_MTDH_CENTERS,
@@ -68,10 +69,8 @@ const VALID_INTENTS = new Set<DonorIntentType>([
 
 const VALID_ACTOR_TYPES = new Set<DonorActorType>(['persona', 'empresa', 'organizacion']);
 
-const ENC_KEY = crypto
-  .createHash('sha256')
-  .update(process.env.LOPDP_HMAC_KEY?.trim() || 'ephemeral-dev-donations-key')
-  .digest();
+// Misma derivación histórica sobre LOPDP_HMAC_KEY para conservar compatibilidad con contactos ya cifrados.
+const ENC_KEY = crypto.createHash('sha256').update(getLopdpHmacKey()).digest();
 
 function encryptPrivateContact(plain: string): string {
   const iv = crypto.randomBytes(12);

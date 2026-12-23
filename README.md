@@ -43,10 +43,12 @@ Todas están documentadas en [.env.example](.env.example) y en [docs/lean/02-var
 | `PORT` | Servidor | Puerto HTTP. Por defecto `3000`. |
 | `VITE_GOOGLE_MAPS_API_KEY` | Cliente | Activa Google Maps y Routes. Si falta, se usa OpenStreetMap. |
 | `GEMINI_API_KEY` | Servidor | Análisis asistido de reportes. Opcional. |
-| `SESSION_SECRET`, `CURATOR_TOKENS` | Servidor | Sesión de curaduría y credenciales por rol. `CURATOR_TOKENS` usa hashes SHA-256, nunca tokens en claro. |
-| `LOPDP_HMAC_KEY`, `RECEIPT_SIGNING_KEY` | Servidor | Integridad de solicitudes LOPDP, cifrado de contactos y recibos. Defínelas con valores estables antes de usar persistencia. |
-| `PHASE2_CONTACT_KEY` | Servidor | Cifrado de contactos en el módulo aislado de Fase 2. |
+| `SESSION_SECRET`, `CURATOR_TOKENS` | Servidor | `SESSION_SECRET` firma la cookie de sesión y es obligatoria en producción. `CURATOR_TOKENS` aporta credenciales por rol con hashes SHA-256, nunca tokens en claro. |
+| `LOPDP_HMAC_KEY`, `RECEIPT_SIGNING_KEY` | Servidor | HMAC LOPDP, cifrado de contactos de Fase 1, recibos, custodia federada y semilla UCAN. Obligatorias en producción, estables y aleatorias. |
+| `PHASE2_CONTACT_KEY` | Servidor | Clave independiente para contactos y pruebas privadas de Fase 2. Obligatoria en producción. |
 | `PHASE2_AI_ENABLED` | Servidor | `false` por defecto. Solo `true` habilita enviar fotos o descripciones de personas a Gemini. |
+
+En producción, con `NODE_ENV=production`, el servidor no arranca si faltan `LOPDP_HMAC_KEY`, `RECEIPT_SIGNING_KEY`, `PHASE2_CONTACT_KEY` o `SESSION_SECRET`, si tienen menos de 32 caracteres o si parecen valores de ejemplo. Genera cada una con `openssl rand -hex 32` y guárdalas en tu gestor de secretos. Cambiar una clave existente puede invalidar datos cifrados, firmas o sesiones. En desarrollo y pruebas se usan valores explícitos de desarrollo con advertencia; nunca se aceptan en producción.
 
 Nunca subas tu `.env` ni claves reales al repositorio.
 
@@ -78,7 +80,7 @@ cpanel_deploy/            Referencia de despliegue PHP / cPanel
 ## Limitaciones conocidas
 
 - La persistencia en disco es parcial y usa instantáneas JSON para donaciones, reportes de intake, emergencias, verificaciones, vías y enlaces cortos. El resto de almacenes sigue en memoria. No sustituye una base de datos transaccional ni soporta varias instancias.
-- Las claves de cifrado aún pueden usar valores de desarrollo si faltan variables de entorno; configúralas siempre en producción. La vista interna de entregas y la persistencia JSON contienen nombres operativos: requieren credencial y volumen privado, nunca un directorio público.
+- Producción falla cerrada si faltan secretos fuertes. Aun así, la rotación de claves y el descifrado autorizado de contactos o pruebas privadas siguen pendientes; conserva los valores existentes y respáldalos. La vista interna de entregas y la persistencia JSON contienen nombres operativos: requieren credencial y volumen privado, nunca un directorio público.
 - Las pruebas cubren autorización, privacidad, donaciones, ontología, persistencia y MCP. Faltan recorridos de navegador automatizados y pruebas de carga.
 - La búsqueda de personas y mascotas usa datos de demostración mientras se define el protocolo operativo. El análisis con IA de Fase 2 está apagado salvo `PHASE2_AI_ENABLED=true`.
 - La imagen Docker y la verificación de tipos estricta siguen pendientes de endurecimiento en los PR de despliegue y calidad.

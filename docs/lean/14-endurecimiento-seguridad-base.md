@@ -117,20 +117,34 @@ Interfaz: las vistas de revisión, ontología y Fase 2 envían la credencial act
 
 - `CURATOR_TOKENS` y `SESSION_SECRET` son obligatorias para el trabajo del equipo. Sin la primera, toda acción protegida se rechaza.
 - `PHASE2_AI_ENABLED=false` por defecto; está documentada en `.env.example` y en el catálogo `/api/v1/meta/env`.
-- Las claves `LOPDP_HMAC_KEY`, `RECEIPT_SIGNING_KEY` y `PHASE2_CONTACT_KEY` deben ser estables. Esta rama aún no endurece sus respaldos de desarrollo; eso corresponde al tren de persistencia.
+### Secretos de producción
+
+- `server/securitySecrets.ts` concentra la política. Con `NODE_ENV=production`, `assertProductionSecrets()` exige `LOPDP_HMAC_KEY`, `RECEIPT_SIGNING_KEY`, `PHASE2_CONTACT_KEY` y `SESSION_SECRET`.
+- Cada valor debe tener al menos 32 caracteres, aportar entropía real y no ser un placeholder conocido ni un carácter repetido. El error de arranque nombra las variables problemáticas y su propósito, nunca imprime valores ni abre el puerto.
+- `getLopdpHmacKey()` alimenta el HMAC de servidor, el cifrado de contactos de donaciones y gobernanza. Se conserva la derivación histórica `sha256(clave)` para no romper datos ya cifrados.
+- `getReceiptSigningKey()` firma recibos de voluntarios y custodia federada; UCAN deriva su semilla Ed25519 de `RECEIPT_SIGNING_KEY`, que producción garantiza fuerte al validar el arranque.
+- `getPhase2ContactKey()` usa `PHASE2_CONTACT_KEY` propia. Producción no reutiliza `LOPDP_HMAC_KEY` para Fase 2. Si había datos cifrados con la clave antigua, hay que conservar ese material o migrar antes de rotar.
+- `getSessionSecret()` firma la cookie del equipo; sin ella producción no arranca. `CURATOR_TOKENS` sigue siendo opcional para levantar la app pública, pero sin credenciales válidas se rechazan las acciones del equipo y se emite una advertencia.
+- En desarrollo o pruebas sin secretos configurados se usan valores explícitos de desarrollo y se avisa una vez por variable. Sin persistencia local son efímeros por proceso; con persistencia de desarrollo activa se derivan valores solo-dev estables para no perder datos cifrados al reiniciar. Nunca se usa la cadena fija histórica `ephemeral-dev-donations-key`.
+- Las claves deben conservarse y respaldarse. Rotar una clave sin plan de migración puede invalidar contactos cifrados, firmas de recibos, identidades UCAN o sesiones. La rotación automática y el descifrado autorizado quedan pendientes.
+
+### Datos operativos
+
 - La persistencia JSON y la vista interna contienen nombres de donante y receptor. El directorio de datos debe ser privado, escribible solo por el proceso Node y nunca público.
 - Los datos existentes en memoria se pierden al reiniciar. Antes de reemplazar una instancia oficial, exportar o respaldar lo necesario y avisar que los lotes antiguos solo los confirma el personal.
 
 ## 6. Cómo se verificó
 
 - `npm run lint`: sin errores.
-- `npm test`: 122 de 122 pruebas, incluidas las 62 aportadas por el PR #13, 12 de la base de seguridad y 4 nuevas de privacidad de donaciones.
+- `npm test`: 134 de 134 pruebas, incluidas las 62 aportadas por el PR #13, 12 de la base de seguridad, 4 de privacidad de donaciones y 12 de política y arranque con secretos.
 - `npm run build`: correcto.
 - GitHub Actions en el fork: Node 22 y 24, instalación congelada desde `bun.lock`, lint, pruebas y build en verde.
-- Caja negra local con datos sintéticos: autorización de donaciones, códigos de entrega, búsqueda pública sin oráculo de nombres, DTO público e interno, cola privada de intake, moderación de Fase 2, vista pública saneada y bloqueo de IA por defecto.
+- Caja negra local con datos sintéticos: autorización de donaciones, códigos de entrega, búsqueda pública sin oráculo de nombres, DTO público e interno, cola privada de intake, moderación de Fase 2, vista pública saneada, bloqueo de IA por defecto y arranque fallido ante secretos ausentes o débiles.
 
 Pruebas nuevas principales:
 
+- `tests/secrets-policy.test.ts`: política pura de longitud, placeholders, valores repetitivos y diagnóstico sin revelar el valor.
+- `tests/secrets-runtime.test.ts`: subprocesos reales de producción sin cada variable, rechazo de secreto débil, arranque con secretos fuertes, UCAN derivado de `.env` y valores de desarrollo efímeros o estables según persistencia.
 - `tests/donations-privacy.test.ts`: DTO público sin nombres ni notas, búsqueda pública no inferencial, redacción en creación/confirmación/etiqueta y vista interna solo para roles de entregas.
 - `tests/donations-security.test.ts`: código de un solo uso, hash, roles de entrega, QR, idempotencia y conflicto.
 - `tests/donation-codes.test.ts`: lectura de etiquetas y formato del código.
@@ -142,7 +156,7 @@ Pruebas nuevas principales:
 
 - Las notas libres que el personal humano escriba en la auditoría de gobernanza siguen una política propia; esta rama no redacta texto arbitrario escrito por un operador autorizado.
 - La vista interna de entregas contiene nombres y debe tratarse como dato operativo sensible.
-- Claves de cifrado aún con respaldo débil si faltan variables.
+- Producción falla cerrada sin secretos fuertes, pero no existe todavía rotación automática de claves ni descifrado autorizado para contactos o pruebas privadas.
 - Fase 2 no tiene descifrado recuperable en la app para revisar pruebas privadas.
 - La persistencia es parcial y en archivos JSON; el resto de almacenes sigue en memoria.
 - La IA de Fase 1 sigue disponible según su configuración y presupuesto.

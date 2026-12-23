@@ -210,7 +210,8 @@ function formatEcuadorTime(unixSeconds: number): string {
 }
 
 // ---------------------------------------------------------------------------
-// Root node Ed25519 identity (derived from RECEIPT_SIGNING_KEY if set, else ephemeral)
+// Root node Ed25519 identity. En producción securitySecrets exige RECEIPT_SIGNING_KEY fuerte antes de arrancar;
+// aquí se deriva la semilla de esa variable. En desarrollo sin variable queda una identidad efímera del proceso.
 // ---------------------------------------------------------------------------
 interface NodeKeypair {
   did: string;

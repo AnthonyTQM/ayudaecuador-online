@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { getPhase2ContactKey } from './securitySecrets.ts';
 import type {
   AffinityBand,
   ClaimStatus,
@@ -76,12 +77,8 @@ interface InternalClaimRecord {
   created_at: string;
 }
 
-const CONTACT_KEY_MATERIAL =
-  process.env.PHASE2_CONTACT_KEY?.trim() ||
-  process.env.LOPDP_HMAC_KEY?.trim() ||
-  crypto.randomBytes(32).toString('hex');
-
-const PHASE2_AES_KEY = crypto.createHash('sha256').update(CONTACT_KEY_MATERIAL).digest();
+// En producción exige PHASE2_CONTACT_KEY propia; nunca reutiliza la clave de Fase 1.
+const PHASE2_AES_KEY = crypto.createHash('sha256').update(getPhase2ContactKey()).digest();
 const PHASE2_RETENTION_DAYS = Number(process.env.PHASE2_RETENTION_DAYS) > 0
   ? Math.min(Number(process.env.PHASE2_RETENTION_DAYS), 180)
   : 60;

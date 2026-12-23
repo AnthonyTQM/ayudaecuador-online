@@ -214,10 +214,12 @@ import {
   requireCurator,
   requireDeliveryTeam,
   requireOntologyAdmin,
+  parseCuratorTokenBindings,
   requireRole,
   resolveActor,
   resolveRoleFromToken,
 } from './server/auth/actor.ts';
+import { assertProductionSecrets, getLopdpHmacKey } from './server/securitySecrets.ts';
 import {
   getAtlasOntologyDocument,
   getAtlasObject,
@@ -287,8 +289,12 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
 const LOPDP_CONSENT_VERSION = 'lopdp-ec-2026.1';
-const LOPDP_HMAC_KEY =
-  process.env.LOPDP_HMAC_KEY?.trim() || crypto.randomBytes(32).toString('hex');
+// Falla antes de abrir el puerto si producción no tiene secretos fuertes. No imprime valores.
+assertProductionSecrets();
+if (process.env.NODE_ENV === 'production' && parseCuratorTokenBindings().length === 0) {
+  console.warn('[seguridad] CURATOR_TOKENS no tiene credenciales válidas; las acciones del equipo se rechazarán hasta configurarlo.');
+}
+const LOPDP_HMAC_KEY = getLopdpHmacKey();
 
 const app = express();
 app.disable('x-powered-by');

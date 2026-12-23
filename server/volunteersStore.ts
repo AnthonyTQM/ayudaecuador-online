@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { listSources } from './sourcesStore.ts';
+import { getReceiptSigningKey } from './securitySecrets.ts';
 
 export type VolunteerSkill =
   | 'logistica'
@@ -148,9 +149,8 @@ const VALID_WORKER_KINDS = new Set<WorkerKind>([
   'bot_verificado',
 ]);
 
-// Server-only signing key (falls back to in-memory random bytes when env var is unset)
-const RECEIPT_SIGNING_KEY =
-  process.env.RECEIPT_SIGNING_KEY?.trim() || crypto.randomBytes(32).toString('hex');
+// Firma solo del servidor. Producción exige RECEIPT_SIGNING_KEY fuerte; fuera de producción usa un fallback explícito.
+const RECEIPT_SIGNING_KEY = getReceiptSigningKey();
 const GENESIS_HASH = '0'.repeat(64);
 
 // Intentionally starts clean with zero invented volunteers or fake activity logs.

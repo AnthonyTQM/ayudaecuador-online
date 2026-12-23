@@ -1,4 +1,5 @@
 import crypto from 'node:crypto';
+import { getLopdpHmacKey } from './securitySecrets.ts';
 
 export type EntityApprovalStatus =
   | 'pendiente'
@@ -96,10 +97,7 @@ const VALID_TRANSITIONS: Record<EntityApprovalStatus, EntityApprovalStatus[]> = 
   suspendido: ['en_revision', 'verificado'],
 };
 
-const ENC_KEY = crypto
-  .createHash('sha256')
-  .update(process.env.LOPDP_HMAC_KEY?.trim() || crypto.randomBytes(32).toString('hex'))
-  .digest();
+const ENC_KEY = crypto.createHash('sha256').update(getLopdpHmacKey()).digest();
 
 function encryptPrivateContact(plain: string): string {
   const iv = crypto.randomBytes(12);

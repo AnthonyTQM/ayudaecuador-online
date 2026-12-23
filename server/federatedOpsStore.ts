@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import QRCode from 'qrcode';
+import { getReceiptSigningKey } from './securitySecrets.ts';
 
 // ---------------------------------------------------------------------------
 // Types & RBAC (6 canonical COE/OCHA emergency roles)
@@ -306,10 +307,8 @@ const ALLOWED_CUSTODY_TRANSITIONS: Record<CustodyStatus, CustodyStatus[]> = {
   revoked: [],
 };
 
-const edgeHmacSecret =
-  process.env.RECEIPT_SIGNING_KEY?.trim() ||
-  process.env.LOPDP_HMAC_KEY?.trim() ||
-  crypto.randomBytes(32).toString('hex');
+// La custodia federada usa la misma firma de recibos del servidor; producción exige RECEIPT_SIGNING_KEY.
+const edgeHmacSecret = getReceiptSigningKey();
 
 const entityStates = new Map<string, EntityStateRecord>();
 const seenIdempotencyKeys = new Map<string, DeltaResolutionRecord>();
